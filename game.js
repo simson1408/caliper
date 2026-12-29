@@ -511,15 +511,18 @@
     if (keys.left) setGap(beamAngleDeg - tiltSpeed * dt);
     if (keys.right) setGap(beamAngleDeg + tiltSpeed * dt);
 
-    // Subtle random disturbance (soft breeze / gravity wave)
+    // Stronger random disturbances & occasional sudden crystal jolts
     disturbTimer -= dt;
     if (disturbTimer <= 0) {
-      disturbTimer = 2.0 + Math.random() * 2.2;
-      // Small random push between -42 and +42 px/s^2
-      targetDisturbance = (Math.random() * 2 - 1) * 42;
+      disturbTimer = 1.2 + Math.random() * 1.4;
+      targetDisturbance = (Math.random() * 2 - 1) * 78;
+      // ~35% chance of a sudden crystal impulse
+      if (Math.random() < 0.35) {
+        crystalVel += (Math.random() < 0.5 ? -1 : 1) * (55 + Math.random() * 45);
+        playTone(260, 0.08, "triangle", 0.05);
+      }
     }
-    // Smoothly ramp toward target disturbance so it feels gentle, never jerky
-    disturbance += (targetDisturbance - disturbance) * Math.min(1, dt * 1.4);
+    disturbance += (targetDisturbance - disturbance) * Math.min(1, dt * 2.2);
 
     // Physics: gravity component from beam tilt + small random disturbance + gentle damping
     const rad = (beamAngleDeg * Math.PI) / 180;
@@ -603,12 +606,15 @@
     // Update reduced moving mechanical barrier (single calm oscillating guard)
     barrierPhase += dt * 0.55;
 
-    // Update mini crystal balance between the two lanes
+    // Update mini crystal balance between the two lanes (stronger drift + sudden jolts)
     glowPulse += dt * 3;
     miniDriftTimer -= dt;
     if (miniDriftTimer <= 0) {
-      miniDriftTimer = 2.6 + Math.random() * 2.0;
-      miniDrift = (Math.random() * 2 - 1) * 18; // gentle random nudge
+      miniDriftTimer = 1.4 + Math.random() * 1.3;
+      miniDrift = (Math.random() * 2 - 1) * 38;
+      if (Math.random() < 0.38) {
+        miniCrystalVel += (Math.random() < 0.5 ? -1 : 1) * (28 + Math.random() * 22);
+      }
     }
     const targetMiniTilt = keys.left ? -10 : keys.right ? 10 : 0;
     miniTiltDeg += (targetMiniTilt - miniTiltDeg) * Math.min(1, dt * 3.5);

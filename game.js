@@ -535,18 +535,19 @@
     if (keys.left) setGap(beamAngleDeg - tiltSpeed * dt);
     if (keys.right) setGap(beamAngleDeg + tiltSpeed * dt);
 
-    // Stronger random disturbances & occasional sudden crystal jolts
+    // Unstable beam: stronger random disturbances & sudden directional reversals
     disturbTimer -= dt;
     if (disturbTimer <= 0) {
-      disturbTimer = 1.2 + Math.random() * 1.4;
-      targetDisturbance = (Math.random() * 2 - 1) * 78;
-      // ~35% chance of a sudden crystal impulse
-      if (Math.random() < 0.35) {
-        crystalVel += (Math.random() < 0.5 ? -1 : 1) * (55 + Math.random() * 45);
-        playTone(260, 0.08, "triangle", 0.05);
+      disturbTimer = 0.75 + Math.random() * 1.1;
+      // Bias toward flipping direction sharply
+      const flipSign = targetDisturbance === 0 ? (Math.random() < 0.5 ? -1 : 1) : -Math.sign(targetDisturbance);
+      targetDisturbance = flipSign * (68 + Math.random() * 52);
+      if (Math.random() < 0.55) {
+        crystalVel += flipSign * (75 + Math.random() * 60);
+        playTone(220, 0.08, "square", 0.05);
       }
     }
-    disturbance += (targetDisturbance - disturbance) * Math.min(1, dt * 2.2);
+    disturbance += (targetDisturbance - disturbance) * Math.min(1, dt * 3.4);
 
     // Physics: gravity component from beam tilt + small random disturbance + gentle damping
     const rad = (beamAngleDeg * Math.PI) / 180;
@@ -640,18 +641,22 @@
     // Update reduced moving mechanical barrier (single calm oscillating guard)
     barrierPhase += dt * 0.55;
 
-    // Update mini crystal balance between the two lanes (stronger drift + sudden jolts)
+    // Unstable mini crystal beam: stronger random tilts & sudden directional changes
     glowPulse += dt * 3;
     miniDriftTimer -= dt;
     if (miniDriftTimer <= 0) {
-      miniDriftTimer = 1.4 + Math.random() * 1.3;
-      miniDrift = (Math.random() * 2 - 1) * 38;
-      if (Math.random() < 0.38) {
-        miniCrystalVel += (Math.random() < 0.5 ? -1 : 1) * (28 + Math.random() * 22);
+      miniDriftTimer = 0.9 + Math.random() * 1.0;
+      const flip = miniDrift === 0 ? (Math.random() < 0.5 ? -1 : 1) : -Math.sign(miniDrift);
+      miniDrift = flip * (34 + Math.random() * 26);
+      // Sudden directional jolt on the crystal
+      if (Math.random() < 0.6) {
+        miniCrystalVel += flip * (36 + Math.random() * 28);
       }
     }
-    const targetMiniTilt = keys.left ? -10 : keys.right ? 10 : 0;
-    miniTiltDeg += (targetMiniTilt - miniTiltDeg) * Math.min(1, dt * 3.5);
+    const instabilityTilt = Math.sin(swayTime * 2.2) * 8 + (miniDrift / 60) * 6;
+    const playerTilt = keys.left ? -13 : keys.right ? 13 : 0;
+    const targetMiniTilt = Math.max(-18, Math.min(18, playerTilt + instabilityTilt));
+    miniTiltDeg += (targetMiniTilt - miniTiltDeg) * Math.min(1, dt * 5);
     const miniRad = (miniTiltDeg * Math.PI) / 180;
     miniCrystalVel += (Math.sin(miniRad) * 95 + miniDrift) * dt;
     miniCrystalVel *= Math.pow(0.24, dt);

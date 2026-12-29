@@ -44,8 +44,10 @@
   // Faster pacing & narrow precision alignment tolerances
   const PASS_TOLERANCE_MM = 6;
   const PERFECT_TOLERANCE_MM = 2;
-  const BASE_SPEED = 98; // pixels per second (fast & intense)
-  const INTER_ORDER_DELAY_MS = 260; // rapid reaction pause between consecutive orders
+  const BASE_SPEED = 112; // pixels per second (high intensity)
+  const INTER_ORDER_DELAY_MS = 140; // very rapid object spawning
+  const ROUND_TIME_LIMIT = 45; // seconds
+  let roundTimeLeft = ROUND_TIME_LIMIT;
 
   // Three distinct object width patterns forming a more complex order sequence
   const WIDTH_PATTERNS = [
@@ -334,9 +336,11 @@
 
   function updateHUD() {
     orderProgressEl.textContent =
-      mode === "intro" ? `${Math.min(orderIndex + 1, INTRO_ORDERS.length)} / ${INTRO_ORDERS.length}` : `#${orderIndex + 1}`;
+      mode === "intro"
+        ? `${Math.max(0, Math.ceil(roundTimeLeft))}s`
+        : `${Math.max(0, Math.ceil(roundTimeLeft))}s`;
     scoreEl.textContent = String(score);
-    streakEl.textContent = String(streak);
+    streakEl.textContent = streak >= 2 ? `x${Math.min(5, streak)}` : String(streak);
     if (adjustsEl) adjustsEl.textContent = String(adjustmentsLeft);
     livesEl.textContent = String(lives);
   }
@@ -370,15 +374,16 @@
     const posPerfect = posDiff <= POS_PERFECT_PX;
     const posPass = posDiff <= POS_PASS_PX;
     const speedBonus = Math.min(100, Math.round(lane.lockedInTime * 60));
+    const comboMult = Math.min(5, Math.max(1, streak + 1));
 
     if (widthPerfect && posPerfect) {
       perfectCount++;
       alignedCount++;
       streak++;
-      const pts = 200 + streak * 30 + speedBonus;
+      const pts = (200 + speedBonus) * comboMult;
       score += pts;
       feedback = {
-        text: speedBonus >= 35 ? `LANE ${lane.idx + 1} • FAST PERFECT!` : `LANE ${lane.idx + 1} • PERFECT`,
+        text: streak >= 2 ? `COMBO x${comboMult} • PERFECT!` : `LANE ${lane.idx + 1} • PERFECT`,
         sub: `Gap ±${Math.round(diff)}mm • Speed +${speedBonus}  +${pts}`,
         color: "#4ade80",
         life: 1.25,
@@ -390,10 +395,10 @@
     } else if (widthPass && posPass) {
       alignedCount++;
       streak++;
-      const pts = 120 + streak * 18 + Math.round(speedBonus * 0.6);
+      const pts = (120 + Math.round(speedBonus * 0.6)) * comboMult;
       score += pts;
       feedback = {
-        text: speedBonus >= 35 ? `LANE ${lane.idx + 1} • QUICK SORT` : `LANE ${lane.idx + 1} • SORTED`,
+        text: streak >= 2 ? `COMBO x${comboMult} • SORTED` : `LANE ${lane.idx + 1} • SORTED`,
         sub: `Gap ±${Math.round(diff)}mm • Speed +${Math.round(speedBonus * 0.6)}  +${pts}`,
         color: "#5ce1e6",
         life: 1.15,
@@ -502,6 +507,7 @@
       caliperXOffset = 0;
       swayTime = 0;
       penumbraX = -260;
+      roundTimeLeft = ROUND_TIME_LIMIT;
       lanes = [createLaneState(0), createLaneState(1)];
       activeLane = 0;
       setActiveLane(0);
@@ -616,6 +622,16 @@
       }
       return;
     }
+
+    // Limited round timer
+    roundTimeLeft -= dt;
+    if (roundTimeLeft <= 0) {
+      roundTimeLeft = 0;
+      updateHUD();
+      finishRun(true);
+      return;
+    }
+    orderProgressEl.textContent = `${Math.max(0, Math.ceil(roundTimeLeft))}s`;
 
     // Update reduced moving mechanical barrier (single calm oscillating guard)
     barrierPhase += dt * 0.55;

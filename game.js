@@ -747,9 +747,22 @@
       }
     }
 
-    // Update powerful Solar Storm shadows (multiple sweeping bands)
-    for (const s of stormShadows) {
-      s.x += s.speed * s.dir * dt;
+    // Intelligent Solar Storm patterns: wave, overlapping pinch & unpredictable burst locks
+    const stormTime = swayTime * 0.9;
+    for (let i = 0; i < stormShadows.length; i++) {
+      const s = stormShadows[i];
+      if (i === 0) {
+        // Sweeping band with gentle speed modulation
+        const modSpeed = s.speed * (0.8 + 0.5 * Math.sin(stormTime * 1.3));
+        s.x += modSpeed * s.dir * dt;
+      } else if (i === 1) {
+        // Intelligent oscillating shadow hovering between lanes to create overlaps
+        s.x = CENTER_X + Math.sin(stormTime * 1.1) * 290;
+      } else {
+        // Counter-sweeping band creating converging pinch zones
+        const modSpeed = s.speed * (0.75 + 0.55 * Math.cos(stormTime * 1.6));
+        s.x += modSpeed * s.dir * dt;
+      }
       if (s.dir === 1 && s.x - s.width / 2 > W + 50) {
         s.x = -s.width / 2 - 50;
       } else if (s.dir === -1 && s.x + s.width / 2 < -50) {
@@ -758,18 +771,18 @@
     }
     for (const lane of lanes) {
       const caliperCx = lane.x + caliperXOffset;
-      let maxIntensity = 0;
+      let totalIntensity = 0;
       for (const s of stormShadows) {
         const dist = Math.abs(caliperCx - s.x);
         if (dist < s.width / 2) {
-          const intensity = 1 - dist / (s.width / 2);
-          if (intensity > maxIntensity) maxIntensity = intensity;
+          totalIntensity += 1 - dist / (s.width / 2);
         }
       }
-      if (maxIntensity > 0) {
-        lane.penumbraLock = Math.min(1, lane.penumbraLock + (1.35 + maxIntensity * 1.9) * dt);
+      // Overlapping penumbra zones stack lock rate dramatically
+      if (totalIntensity > 0) {
+        lane.penumbraLock = Math.min(1, lane.penumbraLock + (1.2 + Math.min(2.4, totalIntensity) * 1.9) * dt);
       } else {
-        lane.penumbraLock = Math.max(0, lane.penumbraLock - 1.1 * dt);
+        lane.penumbraLock = Math.max(0, lane.penumbraLock - 1.0 * dt);
       }
     }
 

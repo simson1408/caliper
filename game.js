@@ -90,6 +90,12 @@
   let glowPulse = 0;
 
   let currentObj = null;
+  let caliperXOffset = 0; // slow side-to-side sway in px
+  let swayTime = 0;
+  const SWAY_AMPLITUDE = 115; // px left/right from center
+  const SWAY_SPEED = 0.72;    // rad/s (~8.7s full cycle, calm & predictable)
+  const POS_PERFECT_PX = 18;
+  const POS_PASS_PX = 38;
   let feedback = null; // { text, sub, color, life, maxLife }
   let particles = [];
   let stars = Array.from({ length: 60 }, () => ({
@@ -223,15 +229,21 @@
     currentObj.resolved = true;
 
     const diff = Math.abs(caliperGap - currentObj.widthMm);
-    if (diff <= PERFECT_TOLERANCE_MM) {
+    const posDiff = Math.abs(caliperXOffset);
+    const widthPerfect = diff <= PERFECT_TOLERANCE_MM;
+    const widthPass = diff <= PASS_TOLERANCE_MM;
+    const posPerfect = posDiff <= POS_PERFECT_PX;
+    const posPass = posDiff <= POS_PASS_PX;
+
+    if (widthPerfect && posPerfect) {
       perfectCount++;
       alignedCount++;
       streak++;
-      const pts = 150 + streak * 25;
+      const pts = 180 + streak * 25;
       score += pts;
       feedback = {
-        text: "PERFECT ALIGNMENT",
-        sub: `Off by ${Math.round(diff)} mm  +${pts}`,
+        text: "PERFECT SORT",
+        sub: `Gap ±${Math.round(diff)}mm • Center ±${Math.round(posDiff)}px  +${pts}`,
         color: "#4ade80",
         life: 1.4,
         maxLife: 1.4,
@@ -239,14 +251,14 @@
       spawnParticles(CALIPER_Y, "#4ade80", 24);
       playTone(587.33, 0.14, "sine", 0.09);
       setTimeout(() => playTone(880, 0.18, "sine", 0.08), 80);
-    } else if (diff <= PASS_TOLERANCE_MM) {
+    } else if (widthPass && posPass) {
       alignedCount++;
       streak++;
-      const pts = 100 + streak * 15;
+      const pts = 110 + streak * 15;
       score += pts;
       feedback = {
-        text: "ALIGNED",
-        sub: `Off by ${Math.round(diff)} mm  +${pts}`,
+        text: "SORTED",
+        sub: `Gap ±${Math.round(diff)}mm • Center ±${Math.round(posDiff)}px  +${pts}`,
         color: "#5ce1e6",
         life: 1.3,
         maxLife: 1.3,
@@ -256,10 +268,12 @@
     } else {
       streak = 0;
       lives = Math.max(0, lives - 1);
-      const hint = caliperGap < currentObj.widthMm ? "Too narrow" : "Too wide";
+      const reasons = [];
+      if (!widthPass) reasons.push(caliperGap < currentObj.widthMm ? "Too narrow" : "Too wide");
+      if (!posPass) reasons.push("Off center");
       feedback = {
         text: "MISALIGNED",
-        sub: `${hint} by ${Math.round(diff)} mm`,
+        sub: reasons.join(" • "),
         color: "#f87171",
         life: 1.5,
         maxLife: 1.5,
@@ -343,6 +357,8 @@
       currentObj = null;
       updateBalanceHUD();
     } else {
+      caliperXOffset = 0;
+      swayTime = 0;
       setGap(96);
       nextOrder();
     }
@@ -461,6 +477,11 @@
     if (keys.right) {
       setGap(caliperGap + adjustSpeed * dt);
     }
+
+    // Slow side-to-side caliper sway
+    const swayScale = keys.slow ? 0.45 : 1;
+    swayTime += SWAY_SPEED * swayScale * dt;
+    caliperXOffset = Math.sin(swayTime) * SWAY_AMPLITUDE;
 
     if (currentObj && !currentObj.resolved) {
       const timeScale = keys.slow ? 0.45 : 1;
@@ -599,20 +620,22 @@
   }
 
   function drawCaliper() {
+    const cx = CENTER_X + caliperXOffset;
     const half = (caliperGap * PX_PER_MM) / 2;
     const diff = currentObj && !currentObj.resolved ? Math.abs(caliperGap - currentObj.widthMm) : 999;
-    const inPerfect = diff <= PERFECT_TOLERANCE_MM;
-    const inPass = diff <= PASS_TOLERANCE_MM;
+    const posDiff = Math.abs(caliperXOffset);
+    const inPerfect = diff <= PERFECT_TOLERANCE_MM && posDiff <= POS_PERFECT_PX;
+    const inPass = diff <= PASS_TOLERANCE_MM && posDiff <= POS_PASS_PX;
 
     const jawColor = inPerfect ? "#4ade80" : inPass ? "#5ce1e6" : "#d4af6a";
     const railY = CALIPER_Y + 62;
 
-    // Main horizontal brass ruler rail
+    // Main horizontal brass ruler rail (moves slowly with caliper)
     ctx.fillStyle = "#1d2438";
     ctx.strokeStyle = "rgba(212, 175, 106, 0.45)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(140, railY - 8, W - 280, 16, 8);
+    ctx.roundRect(cx - 310, railY - 8, 620, 16, 8);
     ctx.fill();
     ctx.stroke();
 
@@ -621,32 +644,32 @@
     for (let mm = 40; mm <= 170; mm += 10) {
       const dx = (mm * PX_PER_MM) / 2;
       const major = mm % 20 === 0;
-      ctx.fillRect(CENTER_X - dx, railY - (major ? 14 : 10), 1.5, major ? 8 : 5);
-      ctx.fillRect(CENTER_X + dx, railY - (major ? 14 : 10), 1.5, major ? 8 : 5);
+      ctx.fillRect(cx - dx, railY - (major ? 14 : 10), 1.5, major ? 8 : 5);
+      ctx.fillRect(cx + dx, railY - (major ? 14 : 10), 1.5, major ? 8 : 5);
     }
 
     // Left jaw
-    drawJaw(CENTER_X - half, -1, jawColor, railY);
+    drawJaw(cx - half, -1, jawColor, railY);
     // Right jaw
-    drawJaw(CENTER_X + half, 1, jawColor, railY);
+    drawJaw(cx + half, 1, jawColor, railY);
 
     // Gap indicator bar between jaws
     ctx.save();
     ctx.strokeStyle = jawColor;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(CENTER_X - half, CALIPER_Y);
-    ctx.lineTo(CENTER_X + half, CALIPER_Y);
+    ctx.moveTo(cx - half, CALIPER_Y);
+    ctx.lineTo(cx + half, CALIPER_Y);
     ctx.stroke();
 
     // Live readout pill below rail
     ctx.fillStyle = inPerfect ? "#4ade80" : inPass ? "#5ce1e6" : "#f2d594";
     ctx.font = "700 14px Inter, Segoe UI, system-ui, sans-serif";
     ctx.textAlign = "center";
-    const statusText = inPerfect ? "LOCKED • PERFECT" : inPass ? "GOOD • IN RANGE" : "ALIGNING...";
+    const statusText = inPerfect ? "LOCKED • PERFECT" : inPass ? "GOOD • IN RANGE" : "MATCH WIDTH & TIMING";
     ctx.fillText(
       `${Math.round(caliperGap)} mm  •  ${currentObj && !currentObj.resolved ? statusText : "READY"}`,
-      CENTER_X,
+      cx,
       railY + 34
     );
     ctx.restore();

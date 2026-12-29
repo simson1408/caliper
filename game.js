@@ -182,6 +182,13 @@
   let miniDrift = 0;
   let miniDriftTimer = 2.4;
 
+  // Advanced caliper mechanics: changing gap limits & temporary adjustment restrictions
+  let dynamicMinGap = MIN_GAP;
+  let dynamicMaxGap = MAX_GAP;
+  let gapLimitTimer = 8.0;
+  let restrictTimer = 10.0;
+  let restrictActiveTime = 0; // > 0 means temporary adjustment restriction is active
+
   let feedback = null; // { text, sub, color, life, maxLife }
   let particles = [];
   let stars = Array.from({ length: 60 }, () => ({
@@ -214,7 +221,7 @@
   }
 
   function clampGap(val) {
-    return Math.max(MIN_GAP, Math.min(MAX_GAP, val));
+    return Math.max(dynamicMinGap, Math.min(dynamicMaxGap, val));
   }
 
   function setGap(val, chargeAdjustment = true) {
@@ -226,6 +233,17 @@
     }
     const lane = lanes[activeLane];
     if (!lane) return;
+    if (restrictActiveTime > 0 && running) {
+      gapSlider.value = String(lane.caliperGap);
+      feedback = {
+        text: "ADJUST RESTRICTED",
+        sub: `Wait ${restrictActiveTime.toFixed(1)}s`,
+        color: "#fb923c",
+        life: 0.6,
+        maxLife: 0.6,
+      };
+      return;
+    }
     if (lane.penumbraLock >= 0.85 && running) {
       gapSlider.value = String(lane.caliperGap);
       return;
@@ -648,6 +666,33 @@
       return;
     }
 
+    // Advanced caliper mechanics: changing gap limits & temporary restrictions
+    gapLimitTimer -= dt;
+    if (gapLimitTimer <= 0) {
+      gapLimitTimer = 7.5 + Math.random() * 3.5;
+      dynamicMinGap = 36 + Math.floor(Math.random() * 18);
+      dynamicMaxGap = 148 + Math.floor(Math.random() * 22);
+      gapSlider.min = String(dynamicMinGap);
+      gapSlider.max = String(dynamicMaxGap);
+      feedback = {
+        text: "GAP LIMITS SHIFTED",
+        sub: `Range: ${dynamicMinGap}–${dynamicMaxGap} mm`,
+        color: "#a78bfa",
+        life: 1.2,
+        maxLife: 1.2,
+      };
+    }
+    if (restrictActiveTime > 0) {
+      restrictActiveTime = Math.max(0, restrictActiveTime - dt);
+    } else {
+      restrictTimer -= dt;
+      if (restrictTimer <= 0) {
+        restrictTimer = 9.0 + Math.random() * 4.5;
+        restrictActiveTime = 1.6;
+        playTone(300, 0.14, "sawtooth", 0.05);
+      }
+    }
+
     // Limited round timer
     roundTimeLeft -= dt;
     if (roundTimeLeft <= 0) {
@@ -739,6 +784,8 @@
           lane.lockedInTime += dt;
         }
         obj.y += obj.speed * timeScale * dt;
+        // Moving alignment target: gentle horizontal sway while descending
+        obj.targetOffsetX = Math.sin(swayTime * 1.4 + lane.idx * 2.1 + obj.y * 0.012) * 18;
         // Changing caliper requirement mid-flight
         if (obj.willShift && !obj.shifted && obj.y >= 170) {
           obj.shifted = true;
@@ -845,7 +892,7 @@
 
     const r = (obj.widthMm * PX_PER_MM) / 2;
     const y = obj.y;
-    const x = lane.x;
+    const x = lane.x + (obj.targetOffsetX || 0);
 
     ctx.save();
     const glow = ctx.createRadialGradient(x, y, r * 0.5, x, y, r * 1.45);

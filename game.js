@@ -58,7 +58,8 @@
   ];
 
   // Game state
-  let mode = "intro"; // "intro" | "endless"
+  let mode = "intro"; // "intro" | "endless" | "balance"
+  let selectedMenuMode = "intro";
   let running = false;
   let lastTime = 0;
 
@@ -71,6 +72,22 @@
   let orderIndex = 0;
   let perfectCount = 0;
   let alignedCount = 0;
+
+  // Crystal Balancing state
+  const BEAM_HALF_LEN = 250; // px
+  const MAX_TILT_DEG = 18;
+  const BALANCE_DURATION = 30; // seconds for a gentle intro round
+  let beamAngleDeg = 0;     // player-controlled tilt (-18 to +18 deg)
+  let crystalPos = 0;       // position along beam in px (-BEAM_HALF_LEN to +BEAM_HALF_LEN)
+  let crystalVel = 0;       // px/s
+  let disturbance = 0;      // current gentle random push (px/s^2)
+  let targetDisturbance = 0;
+  let disturbTimer = 0;
+  let balanceTimeLeft = BALANCE_DURATION;
+  let centeredTime = 0;
+  let longestCenterStreak = 0;
+  let currentCenterStreak = 0;
+  let glowPulse = 0;
 
   let currentObj = null;
   let feedback = null; // { text, sub, color, life, maxLife }
@@ -109,10 +126,39 @@
   }
 
   function setGap(val) {
+    if (mode === "balance") {
+      beamAngleDeg = Math.max(-MAX_TILT_DEG, Math.min(MAX_TILT_DEG, val));
+      gapSlider.value = String(Math.round(beamAngleDeg));
+      currentWidthEl.textContent = `${beamAngleDeg >= 0 ? "+" : ""}${beamAngleDeg.toFixed(1)}°`;
+      return;
+    }
     targetGap = clampGap(Math.round(val));
     caliperGap = targetGap;
     gapSlider.value = String(caliperGap);
     currentWidthEl.textContent = `${Math.round(caliperGap)} mm`;
+  }
+
+  function configureSliderForMode(m) {
+    const reqLabel = document.querySelector(".controls-bar .readout .label");
+    const curLabel = document.querySelector(".controls-bar .readout.right .label");
+    if (m === "balance") {
+      gapSlider.min = String(-MAX_TILT_DEG);
+      gapSlider.max = String(MAX_TILT_DEG);
+      gapSlider.step = "0.5";
+      gapSlider.value = "0";
+      if (reqLabel) reqLabel.textContent = "CENTER OFFSET";
+      if (curLabel) curLabel.textContent = "BEAM TILT";
+      targetWidthEl.textContent = "0 px";
+      currentWidthEl.textContent = "0.0°";
+    } else {
+      gapSlider.min = String(MIN_GAP);
+      gapSlider.max = String(MAX_GAP);
+      gapSlider.step = "1";
+      gapSlider.value = String(caliperGap);
+      if (reqLabel) reqLabel.textContent = "REQUIRED";
+      if (curLabel) curLabel.textContent = "CALIPER GAP";
+      currentWidthEl.textContent = `${Math.round(caliperGap)} mm`;
+    }
   }
 
   function nextOrder() {
@@ -238,13 +284,29 @@
 
   function finishRun(completed) {
     running = false;
-    resultTitle.textContent = completed ? "Alignment Complete" : "Shield Depleted";
-    resultSummary.textContent = completed
-      ? "Great job! You mastered basic caliper alignment and matching incoming order widths."
-      : "No problem — take your time matching the glowing target bracket next run.";
-    finalScoreEl.textContent = String(score);
-    finalPerfectEl.textContent = String(perfectCount);
-    finalAlignedEl.textContent = String(alignedCount);
+    if (mode === "balance") {
+      resultTitle.textContent = completed ? "Crystal Stabilized" : "Crystal Dropped";
+      resultSummary.textContent = completed
+        ? "Nice balance! You countered gentle disturbances and kept the glowing crystal centered."
+        : "Try smaller, calmer tilts when the breeze indicator nudges the crystal.";
+      finalScoreEl.textContent = String(Math.round(score));
+      finalStat2Label.textContent = "CENTERED";
+      finalPerfectEl.textContent = `${centeredTime.toFixed(1)}s`;
+      finalStat3Label.textContent = "BEST STREAK";
+      finalAlignedEl.textContent = `${longestCenterStreak.toFixed(1)}s`;
+      endlessBtn.textContent = "Basic Alignment";
+    } else {
+      resultTitle.textContent = completed ? "Alignment Complete" : "Shield Depleted";
+      resultSummary.textContent = completed
+        ? "Great job! You mastered basic caliper alignment and matching incoming order widths."
+        : "No problem — take your time matching the glowing target bracket next run.";
+      finalScoreEl.textContent = String(score);
+      finalStat2Label.textContent = "PERFECT";
+      finalPerfectEl.textContent = String(perfectCount);
+      finalStat3Label.textContent = "ALIGNED";
+      finalAlignedEl.textContent = String(alignedCount);
+      endlessBtn.textContent = "Crystal Balancing";
+    }
     resultOverlay.classList.remove("hidden");
   }
 
@@ -258,17 +320,139 @@
     alignedCount = 0;
     feedback = null;
     particles = [];
-    setGap(96);
+
+    configureSliderForMode(mode);
 
     overlay.classList.add("hidden");
     resultOverlay.classList.add("hidden");
     running = true;
     lastTime = performance.now();
-    nextOrder();
+
+    if (mode === "balance") {
+      beamAngleDeg = 0;
+      crystalPos = 0;
+      crystalVel = 0;
+      disturbance = 0;
+      targetDisturbance = 0;
+      disturbTimer = 1.6;
+      balanceTimeLeft = BALANCE_DURATION;
+      centeredTime = 0;
+      longestCenterStreak = 0;
+      currentCenterStreak = 0;
+      setGap(0);
+      currentObj = null;
+      updateBalanceHUD();
+    } else {
+      setGap(96);
+      nextOrder();
+    }
     requestAnimationFrame(loop);
   }
 
+  function updateBalanceHUD() {
+    orderProgressEl.textContent = `${Math.max(0, Math.ceil(balanceTimeLeft))}s`;
+    scoreEl.textContent = String(Math.round(score));
+    streakEl.textContent = `${currentCenterStreak.toFixed(1)}s`;
+    livesEl.textContent = String(lives);
+  }
+
+  function updateBalance(dt) {
+    glowPulse += dt * 3;
+
+    // Gentle player tilt control
+    const tiltSpeed = keys.slow ? 14 : 26; // deg per second
+    if (keys.left) setGap(beamAngleDeg - tiltSpeed * dt);
+    if (keys.right) setGap(beamAngleDeg + tiltSpeed * dt);
+
+    // Subtle random disturbance (soft breeze / gravity wave)
+    disturbTimer -= dt;
+    if (disturbTimer <= 0) {
+      disturbTimer = 2.0 + Math.random() * 2.2;
+      // Small random push between -42 and +42 px/s^2
+      targetDisturbance = (Math.random() * 2 - 1) * 42;
+    }
+    // Smoothly ramp toward target disturbance so it feels gentle, never jerky
+    disturbance += (targetDisturbance - disturbance) * Math.min(1, dt * 1.4);
+
+    // Physics: gravity component from beam tilt + small random disturbance + gentle damping
+    const rad = (beamAngleDeg * Math.PI) / 180;
+    const tiltAccel = Math.sin(rad) * 260;
+    const timeScale = keys.slow ? 0.65 : 1;
+    crystalVel += (tiltAccel + disturbance) * timeScale * dt;
+    // Soft damping so crystal moves smoothly and predictably
+    crystalVel *= Math.pow(0.28, dt);
+    crystalPos += crystalVel * timeScale * dt;
+
+    // Check crystal edge drop (generous recovery with shield loss)
+    if (Math.abs(crystalPos) > BEAM_HALF_LEN - 10) {
+      lives = Math.max(0, lives - 1);
+      playTone(196, 0.22, "sawtooth", 0.07);
+      spawnParticles(CALIPER_Y - 10, "#f87171", 18);
+      feedback = {
+        text: "OFF BALANCE",
+        sub: "Crystal re-centered",
+        color: "#f87171",
+        life: 1.2,
+        maxLife: 1.2,
+      };
+      crystalPos = 0;
+      crystalVel = 0;
+      beamAngleDeg = 0;
+      setGap(0);
+      currentCenterStreak = 0;
+      if (lives <= 0) {
+        updateBalanceHUD();
+        finishRun(false);
+        return;
+      }
+    }
+
+    // Scoring & center zone tracking
+    const absPos = Math.abs(crystalPos);
+    if (absPos <= 34) {
+      centeredTime += dt;
+      currentCenterStreak += dt;
+      if (currentCenterStreak > longestCenterStreak) longestCenterStreak = currentCenterStreak;
+      score += 25 * dt;
+    } else if (absPos <= 78) {
+      score += 10 * dt;
+      currentCenterStreak = 0;
+    } else {
+      currentCenterStreak = 0;
+    }
+
+    targetWidthEl.textContent = `${crystalPos >= 0 ? "+" : ""}${Math.round(crystalPos)} px`;
+
+    balanceTimeLeft -= dt;
+    if (balanceTimeLeft <= 0) {
+      balanceTimeLeft = 0;
+      playTone(587.33, 0.16, "sine", 0.09);
+      setTimeout(() => playTone(880, 0.2, "sine", 0.08), 90);
+      updateBalanceHUD();
+      finishRun(true);
+      return;
+    }
+
+    updateBalanceHUD();
+  }
+
   function update(dt) {
+    if (mode === "balance") {
+      updateBalance(dt);
+      if (feedback) {
+        feedback.life -= dt;
+        if (feedback.life <= 0) feedback = null;
+      }
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      return;
+    }
+
     // Smooth, slow keyboard movement
     const adjustSpeed = keys.slow ? 42 : 76; // mm per second
     if (keys.left) {

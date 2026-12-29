@@ -120,9 +120,9 @@
   const SWAY_SPEED = 0.88;
   const POS_PERFECT_PX = 18;
   const POS_PASS_PX = 36;
-  // Solar Penumbra state (moving shadow that gradually locks calipers)
-  const PENUMBRA_WIDTH = 210;
-  const PENUMBRA_SPEED = 62; // px/s sweeping left -> right
+  // Solar Penumbra state (faster, wider moving shadow that frequently locks calipers)
+  const PENUMBRA_WIDTH = 310;
+  const PENUMBRA_SPEED = 112; // px/s sweeping left -> right
   let penumbraX = -260;
   // Reduced mechanical barrier (1 gentle moving brass guard between lanes)
   let barrierY = 215;
@@ -601,8 +601,8 @@
 
     // Update Solar Penumbra sweep & gradual caliper lock per lane
     penumbraX += PENUMBRA_SPEED * dt;
-    if (penumbraX - PENUMBRA_WIDTH / 2 > W + 120) {
-      penumbraX = -PENUMBRA_WIDTH - 140;
+    if (penumbraX - PENUMBRA_WIDTH / 2 > W + 40) {
+      penumbraX = -PENUMBRA_WIDTH / 2 - 40;
     }
     for (const lane of lanes) {
       const caliperCx = lane.x + caliperXOffset;
@@ -610,9 +610,9 @@
       const inPenumbra = distToShadow < PENUMBRA_WIDTH / 2;
       if (inPenumbra) {
         const intensity = 1 - distToShadow / (PENUMBRA_WIDTH / 2);
-        lane.penumbraLock = Math.min(1, lane.penumbraLock + (0.75 + intensity * 1.1) * dt);
+        lane.penumbraLock = Math.min(1, lane.penumbraLock + (1.2 + intensity * 1.6) * dt);
       } else {
-        lane.penumbraLock = Math.max(0, lane.penumbraLock - 1.2 * dt);
+        lane.penumbraLock = Math.max(0, lane.penumbraLock - 0.9 * dt);
       }
     }
 

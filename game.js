@@ -119,9 +119,10 @@
   let currentCenterStreak = 0;
   let glowPulse = 0;
 
-  // Two independent sorting lanes
-  const LANE_X = [265, 635];
-  let activeLane = 0; // 0 = left lane, 1 = right lane
+  // Three independent sorting lanes (each with its own speed, queue & caliper width)
+  const LANE_X = [170, 450, 730];
+  const LANE_SPEED_MULT = [0.85, 1.05, 1.25];
+  let activeLane = 0; // 0 = left, 1 = center, 2 = right
   let lanes = [];
 
   function generateRandomOrder(prevWidth) {
@@ -144,10 +145,12 @@
   }
 
   function createLaneState(idx) {
+    const startGaps = [72, 104, 136];
     return {
       idx,
       x: LANE_X[idx],
-      caliperGap: idx === 0 ? 84 : 112,
+      speedMult: LANE_SPEED_MULT[idx] || 1,
+      caliperGap: startGaps[idx] || 96,
       currentObj: null,
       queue: [generateRandomOrder(), generateRandomOrder(), generateRandomOrder()],
       lockedInTime: 0,
@@ -308,9 +311,9 @@
       color: spec.color,
       pattern: spec.pattern || "ENDLESS",
       y: staggerY,
-      speed: mode === "intro"
+      speed: (mode === "intro"
         ? BASE_SPEED + Math.min(36, orderIndex * 3)
-        : Math.min(155, BASE_SPEED + orderIndex * 4.5),
+        : Math.min(155, BASE_SPEED + orderIndex * 4.5)) * (lane.speedMult || 1),
       willShift: orderIndex > 1 && Math.random() < 0.35, // ~35% change width requirement mid-flight
       shifted: false,
       resolved: false,
@@ -508,7 +511,7 @@
       swayTime = 0;
       penumbraX = -260;
       roundTimeLeft = ROUND_TIME_LIMIT;
-      lanes = [createLaneState(0), createLaneState(1)];
+      lanes = [createLaneState(0), createLaneState(1), createLaneState(2)];
       activeLane = 0;
       setActiveLane(0);
       nextOrder();
@@ -866,14 +869,14 @@
       ctx.strokeStyle = "rgba(242, 213, 148, 0.35)";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(lane.x - 165, 16, 330, H - 32, 14);
+      ctx.roundRect(lane.x - 128, 16, 256, H - 32, 14);
       ctx.stroke();
     }
 
     ctx.fillStyle = isActive ? "#f2d594" : "#8c96b0";
     ctx.font = "700 11px Inter, Segoe UI, system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(`LANE ${lane.idx + 1}${isActive ? " • ACTIVE" : " (Tab / Click)"}`, lane.x, 38);
+    ctx.fillText(`LANE ${lane.idx + 1} (${Math.round(lane.speedMult * 100)}%)${isActive ? " • ACTIVE" : ""}`, lane.x, 38);
 
     // Compact preview of consecutive upcoming orders in this lane
     if (lane.queue && lane.queue.length > 0) {
@@ -898,7 +901,7 @@
     ctx.strokeStyle = isActive ? "rgba(242, 213, 148, 0.75)" : "rgba(212, 175, 106, 0.3)";
     ctx.lineWidth = isActive ? 2.5 : 1.5;
     ctx.beginPath();
-    ctx.roundRect(cx - 165, railY - 8, 330, 16, 8);
+    ctx.roundRect(cx - 122, railY - 8, 244, 16, 8);
     ctx.fill();
     ctx.stroke();
 
@@ -1279,18 +1282,25 @@
     if (mode === "balance" || !running) return;
     const rect = canvas.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * W;
-    setActiveLane(x < CENTER_X ? 0 : 1);
+    setActiveLane(x < 300 ? 0 : x < 600 ? 1 : 2);
   });
 
   window.addEventListener("keydown", (e) => {
-    if (e.code === "Tab" || e.code === "KeyQ" || e.code === "KeyE") {
+    if (e.code === "Tab" || e.code === "KeyE") {
       if (mode !== "balance" && running) {
         e.preventDefault();
-        setActiveLane(activeLane === 0 ? 1 : 0);
+        setActiveLane((activeLane + 1) % lanes.length);
+      }
+    }
+    if (e.code === "KeyQ") {
+      if (mode !== "balance" && running) {
+        e.preventDefault();
+        setActiveLane((activeLane - 1 + lanes.length) % lanes.length);
       }
     }
     if (e.code === "Digit1" && mode !== "balance" && running) setActiveLane(0);
     if (e.code === "Digit2" && mode !== "balance" && running) setActiveLane(1);
+    if (e.code === "Digit3" && mode !== "balance" && running) setActiveLane(2);
     if (e.code === "ArrowLeft" || e.code === "KeyA" || e.code === "ArrowDown" || e.code === "KeyS") {
       keys.left = true;
     }

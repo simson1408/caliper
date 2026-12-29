@@ -40,21 +40,24 @@
   // Scale factor: 1 mm = 1.9 canvas pixels so widths look crisp and readable
   const PX_PER_MM = 1.9;
 
-  // Generous timing & alignment tolerances
-  const PASS_TOLERANCE_MM = 14;
-  const PERFECT_TOLERANCE_MM = 6;
-  const BASE_SPEED = 42; // pixels per second (slow & approachable)
+  // Faster pacing & tighter alignment tolerances
+  const PASS_TOLERANCE_MM = 11;
+  const PERFECT_TOLERANCE_MM = 5;
+  const BASE_SPEED = 78; // pixels per second (brisk & rewarding)
+  const INTER_ORDER_DELAY_MS = 480; // shorter reaction pause between objects
 
-  // Curated introductory sequence introducing narrow, medium, and wide objects
+  // Wider variety of object sizes (tiny, narrow, medium, wide, massive)
   const INTRO_ORDERS = [
-    { widthMm: 96, label: "STANDARD", color: "#5ce1e6" },
-    { widthMm: 62, label: "NARROW",   color: "#a78bfa" },
-    { widthMm: 128, label: "WIDE",    color: "#fbbf24" },
-    { widthMm: 80, label: "MEDIUM",   color: "#5ce1e6" },
-    { widthMm: 48, label: "SLIM",     color: "#f472b6" },
-    { widthMm: 146, label: "BROAD",   color: "#fbbf24" },
-    { widthMm: 108, label: "LARGE",   color: "#38bdf8" },
-    { widthMm: 70, label: "COMPACT",  color: "#4ade80" },
+    { widthMm: 96,  label: "STANDARD", color: "#5ce1e6" },
+    { widthMm: 42,  label: "TINY",     color: "#f472b6" },
+    { widthMm: 148, label: "MASSIVE",  color: "#fbbf24" },
+    { widthMm: 66,  label: "SLIM",     color: "#a78bfa" },
+    { widthMm: 122, label: "WIDE",     color: "#38bdf8" },
+    { widthMm: 50,  label: "MICRO",    color: "#f472b6" },
+    { widthMm: 162, label: "GIANT",    color: "#fb923c" },
+    { widthMm: 82,  label: "MEDIUM",   color: "#4ade80" },
+    { widthMm: 136, label: "BROAD",    color: "#fbbf24" },
+    { widthMm: 58,  label: "COMPACT",  color: "#a78bfa" },
   ];
 
   // Game state
@@ -92,10 +95,11 @@
   let currentObj = null;
   let caliperXOffset = 0; // slow side-to-side sway in px
   let swayTime = 0;
-  const SWAY_AMPLITUDE = 115; // px left/right from center
-  const SWAY_SPEED = 0.72;    // rad/s (~8.7s full cycle, calm & predictable)
-  const POS_PERFECT_PX = 18;
-  const POS_PASS_PX = 38;
+  const SWAY_AMPLITUDE = 120; // px left/right from center
+  const SWAY_SPEED = 0.88;    // rad/s
+  const POS_PERFECT_PX = 16;
+  const POS_PASS_PX = 34;
+  let lockedInTime = 0;       // how long the player held alignment early (speed bonus)
   let feedback = null; // { text, sub, color, life, maxLife }
   let particles = [];
   let stars = Array.from({ length: 60 }, () => ({
@@ -175,10 +179,14 @@
         return;
       }
       spec = INTRO_ORDERS[orderIndex];
-    } else {
-      const palette = ["#5ce1e6", "#a78bfa", "#fbbf24", "#4ade80", "#f472b6"];
-      const widthMm = 44 + Math.floor(Math.random() * 110);
-      const label = widthMm < 68 ? "NARROW" : widthMm > 118 ? "WIDE" : "MEDIUM";
+    const palette = ["#5ce1e6", "#a78bfa", "#fbbf24", "#4ade80", "#f472b6", "#fb923c"];
+    if (mode !== "intro") {
+      const widthMm = 38 + Math.floor(Math.random() * 128);
+      const label =
+        widthMm < 54 ? "TINY" :
+        widthMm < 76 ? "NARROW" :
+        widthMm < 112 ? "MEDIUM" :
+        widthMm < 140 ? "WIDE" : "GIANT";
       spec = {
         widthMm,
         label,
@@ -191,9 +199,12 @@
       label: spec.label,
       color: spec.color,
       y: -70,
-      speed: mode === "intro" ? BASE_SPEED : Math.min(72, BASE_SPEED + orderIndex * 2.5),
+      speed: mode === "intro"
+        ? BASE_SPEED + orderIndex * 3.5
+        : Math.min(130, BASE_SPEED + orderIndex * 4.5),
       resolved: false,
     };
+    lockedInTime = 0;
 
     targetWidthEl.textContent = `${spec.widthMm} mm`;
     updateHUD();
@@ -235,36 +246,38 @@
     const posPerfect = posDiff <= POS_PERFECT_PX;
     const posPass = posDiff <= POS_PASS_PX;
 
+    const speedBonus = Math.min(100, Math.round(lockedInTime * 60));
+
     if (widthPerfect && posPerfect) {
       perfectCount++;
       alignedCount++;
       streak++;
-      const pts = 180 + streak * 25;
+      const pts = 200 + streak * 30 + speedBonus;
       score += pts;
       feedback = {
-        text: "PERFECT SORT",
-        sub: `Gap ±${Math.round(diff)}mm • Center ±${Math.round(posDiff)}px  +${pts}`,
+        text: speedBonus >= 35 ? "FAST PERFECT SORT!" : "PERFECT SORT",
+        sub: `Gap ±${Math.round(diff)}mm • Speed +${speedBonus}  +${pts}`,
         color: "#4ade80",
-        life: 1.4,
-        maxLife: 1.4,
+        life: 1.25,
+        maxLife: 1.25,
       };
-      spawnParticles(CALIPER_Y, "#4ade80", 24);
-      playTone(587.33, 0.14, "sine", 0.09);
-      setTimeout(() => playTone(880, 0.18, "sine", 0.08), 80);
+      spawnParticles(CALIPER_Y, "#4ade80", 26);
+      playTone(587.33, 0.12, "sine", 0.09);
+      setTimeout(() => playTone(880, 0.16, "sine", 0.08), 70);
     } else if (widthPass && posPass) {
       alignedCount++;
       streak++;
-      const pts = 110 + streak * 15;
+      const pts = 120 + streak * 18 + Math.round(speedBonus * 0.6);
       score += pts;
       feedback = {
-        text: "SORTED",
-        sub: `Gap ±${Math.round(diff)}mm • Center ±${Math.round(posDiff)}px  +${pts}`,
+        text: speedBonus >= 35 ? "QUICK SORT" : "SORTED",
+        sub: `Gap ±${Math.round(diff)}mm • Speed +${Math.round(speedBonus * 0.6)}  +${pts}`,
         color: "#5ce1e6",
-        life: 1.3,
-        maxLife: 1.3,
+        life: 1.15,
+        maxLife: 1.15,
       };
       spawnParticles(CALIPER_Y, "#5ce1e6", 14);
-      playTone(493.88, 0.16, "triangle", 0.08);
+      playTone(493.88, 0.14, "triangle", 0.08);
     } else {
       streak = 0;
       lives = Math.max(0, lives - 1);
@@ -275,25 +288,25 @@
         text: "MISALIGNED",
         sub: reasons.join(" • "),
         color: "#f87171",
-        life: 1.5,
-        maxLife: 1.5,
+        life: 1.25,
+        maxLife: 1.25,
       };
       spawnParticles(CALIPER_Y, "#f87171", 16);
-      playTone(196, 0.24, "sawtooth", 0.07);
+      playTone(196, 0.2, "sawtooth", 0.07);
     }
 
     orderIndex++;
     updateHUD();
 
     if (lives <= 0) {
-      setTimeout(() => finishRun(false), 700);
+      setTimeout(() => finishRun(false), 550);
       return;
     }
 
-    // Generous pause between incoming objects so players can breathe
+    // Shorter reaction pause between incoming objects
     setTimeout(() => {
       if (running) nextOrder();
-    }, 950);
+    }, INTER_ORDER_DELAY_MS);
   }
 
   function finishRun(completed) {
@@ -484,7 +497,11 @@
     caliperXOffset = Math.sin(swayTime) * SWAY_AMPLITUDE;
 
     if (currentObj && !currentObj.resolved) {
-      const timeScale = keys.slow ? 0.45 : 1;
+      // Track how early the player matched the required width for the speed bonus
+      if (Math.abs(caliperGap - currentObj.widthMm) <= PASS_TOLERANCE_MM) {
+        lockedInTime += dt;
+      }
+      const timeScale = keys.slow ? 0.5 : 1;
       currentObj.y += currentObj.speed * timeScale * dt;
       if (currentObj.y >= CALIPER_Y) {
         resolveCurrentObject();

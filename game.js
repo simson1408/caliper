@@ -124,6 +124,18 @@
   const PENUMBRA_WIDTH = 210;
   const PENUMBRA_SPEED = 62; // px/s sweeping left -> right
   let penumbraX = -260;
+  // Reduced mechanical barrier (1 gentle moving brass guard between lanes)
+  let barrierY = 215;
+  let barrierPhase = 0;
+  const BARRIER_HALF_W = 46;
+
+  // Mini crystal balance state integrated during dual-lane sorting
+  let miniTiltDeg = 0;
+  let miniCrystalPos = 0;   // -46 to +46 px
+  let miniCrystalVel = 0;
+  let miniDrift = 0;
+  let miniDriftTimer = 2.4;
+
   let feedback = null; // { text, sub, color, life, maxLife }
   let particles = [];
   let stars = Array.from({ length: 60 }, () => ({
@@ -563,6 +575,28 @@
         if (p.life <= 0) particles.splice(i, 1);
       }
       return;
+    }
+
+    // Update reduced moving mechanical barrier (single calm oscillating guard)
+    barrierPhase += dt * 0.55;
+
+    // Update mini crystal balance between the two lanes
+    glowPulse += dt * 3;
+    miniDriftTimer -= dt;
+    if (miniDriftTimer <= 0) {
+      miniDriftTimer = 2.6 + Math.random() * 2.0;
+      miniDrift = (Math.random() * 2 - 1) * 18; // gentle random nudge
+    }
+    const targetMiniTilt = keys.left ? -10 : keys.right ? 10 : 0;
+    miniTiltDeg += (targetMiniTilt - miniTiltDeg) * Math.min(1, dt * 3.5);
+    const miniRad = (miniTiltDeg * Math.PI) / 180;
+    miniCrystalVel += (Math.sin(miniRad) * 95 + miniDrift) * dt;
+    miniCrystalVel *= Math.pow(0.24, dt);
+    miniCrystalPos += miniCrystalVel * dt;
+    if (Math.abs(miniCrystalPos) > 44) {
+      // Softly re-center with a gentle warning
+      miniCrystalPos = Math.sign(miniCrystalPos) * 44;
+      miniCrystalVel *= -0.35;
     }
 
     // Update Solar Penumbra sweep & gradual caliper lock per lane
@@ -1022,6 +1056,75 @@
     ctx.restore();
   }
 
+  function drawBarrierAndMiniCrystal() {
+    // 1. Reduced moving mechanical barrier (compact brass guard sweeping gently)
+    const bx = CENTER_X + Math.sin(barrierPhase) * 135;
+    ctx.save();
+    ctx.fillStyle = "rgba(35, 42, 62, 0.9)";
+    ctx.strokeStyle = "rgba(212, 175, 106, 0.65)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bx - BARRIER_HALF_W, barrierY - 7, BARRIER_HALF_W * 2, 14, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    // Small amber caution dots on ends
+    ctx.fillStyle = "#fbbf24";
+    ctx.beginPath();
+    ctx.arc(bx - BARRIER_HALF_W + 10, barrierY, 3, 0, Math.PI * 2);
+    ctx.arc(bx + BARRIER_HALF_W - 10, barrierY, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Mini crystal balance beam in the center gap between Lane 1 and Lane 2
+    const my = 310;
+    const rad = (miniTiltDeg * Math.PI) / 180;
+    const centered = Math.abs(miniCrystalPos) <= 16;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(19, 24, 38, 0.72)";
+    ctx.strokeStyle = centered ? "rgba(74, 222, 128, 0.45)" : "rgba(251, 191, 36, 0.45)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(CENTER_X - 66, my - 40, 132, 74, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = centered ? "#4ade80" : "#fbbf24";
+    ctx.font = "700 9px Inter, Segoe UI, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(centered ? "CRYSTAL BALANCED" : "KEEP CENTERED", CENTER_X, my + 24);
+
+    ctx.translate(CENTER_X, my - 2);
+    ctx.rotate(rad);
+
+    // Mini beam
+    ctx.fillStyle = "#1d2438";
+    ctx.strokeStyle = centered ? "#4ade80" : "#d4af6a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-48, -4, 96, 8, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Mini glowing crystal
+    const cy = -12;
+    const pulse = 1 + Math.sin(glowPulse) * 0.1;
+    ctx.fillStyle = centered ? "#bbf7d0" : "#fef3c7";
+    ctx.strokeStyle = centered ? "#4ade80" : "#fbbf24";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(miniCrystalPos, cy - 9 * pulse);
+    ctx.lineTo(miniCrystalPos + 7 * pulse, cy);
+    ctx.lineTo(miniCrystalPos, cy + 8 * pulse);
+    ctx.lineTo(miniCrystalPos - 7 * pulse, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   function render() {
     drawBackground();
     if (mode === "balance") {
@@ -1033,6 +1136,7 @@
       drawTargetBracketForLane(lane);
       drawIncomingObjectForLane(lane);
     }
+    drawBarrierAndMiniCrystal();
     drawPenumbra();
     for (const lane of lanes) {
       drawCaliperForLane(lane);

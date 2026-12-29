@@ -45,7 +45,7 @@
   const PASS_TOLERANCE_MM = 6;
   const PERFECT_TOLERANCE_MM = 2;
   const BASE_SPEED = 98; // pixels per second (fast & intense)
-  const INTER_ORDER_DELAY_MS = 380; // crisp reaction pause between objects
+  const INTER_ORDER_DELAY_MS = 260; // rapid reaction pause between consecutive orders
 
   // Three distinct object width patterns forming a more complex order sequence
   const WIDTH_PATTERNS = [
@@ -122,12 +122,32 @@
   let activeLane = 0; // 0 = left lane, 1 = right lane
   let lanes = [];
 
+  function generateRandomOrder(prevWidth) {
+    const palette = ["#5ce1e6", "#a78bfa", "#fbbf24", "#4ade80", "#f472b6", "#fb923c"];
+    let widthMm = 38 + Math.floor(Math.random() * 128);
+    // Guarantee the next consecutive order requires a noticeably different width
+    if (typeof prevWidth === "number" && Math.abs(widthMm - prevWidth) < 28) {
+      widthMm = prevWidth > 100 ? 44 + Math.floor(Math.random() * 34) : 118 + Math.floor(Math.random() * 44);
+    }
+    const label =
+      widthMm < 54 ? "TINY" :
+      widthMm < 76 ? "NARROW" :
+      widthMm < 112 ? "MEDIUM" :
+      widthMm < 140 ? "WIDE" : "GIANT";
+    return {
+      widthMm,
+      label,
+      color: palette[Math.floor(Math.random() * palette.length)],
+    };
+  }
+
   function createLaneState(idx) {
     return {
       idx,
       x: LANE_X[idx],
       caliperGap: idx === 0 ? 84 : 112,
       currentObj: null,
+      queue: [generateRandomOrder(), generateRandomOrder(), generateRandomOrder()],
       lockedInTime: 0,
       penumbraLock: 0,
       nextTimer: null,
@@ -268,22 +288,16 @@
   }
 
   function spawnOrderForLane(lane, staggerY = -70) {
-    const palette = ["#5ce1e6", "#a78bfa", "#fbbf24", "#4ade80", "#f472b6", "#fb923c"];
+    // Pull the next consecutive order from this lane's queue & refill the tail
     let spec;
-    if (mode === "intro" && orderIndex < INTRO_ORDERS.length) {
+    if (lane.queue && lane.queue.length > 0) {
+      spec = lane.queue.shift();
+      const tail = lane.queue[lane.queue.length - 1];
+      lane.queue.push(generateRandomOrder(tail ? tail.widthMm : spec.widthMm));
+    } else if (mode === "intro" && orderIndex < INTRO_ORDERS.length) {
       spec = INTRO_ORDERS[(orderIndex + lane.idx) % INTRO_ORDERS.length];
     } else {
-      const widthMm = 38 + Math.floor(Math.random() * 128);
-      const label =
-        widthMm < 54 ? "TINY" :
-        widthMm < 76 ? "NARROW" :
-        widthMm < 112 ? "MEDIUM" :
-        widthMm < 140 ? "WIDE" : "GIANT";
-      spec = {
-        widthMm,
-        label,
-        color: palette[Math.floor(Math.random() * palette.length)],
-      };
+      spec = generateRandomOrder(lane.currentObj ? lane.currentObj.widthMm : undefined);
     }
 
     lane.currentObj = {
@@ -844,6 +858,24 @@
     ctx.font = "700 11px Inter, Segoe UI, system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(`LANE ${lane.idx + 1}${isActive ? " • ACTIVE" : " (Tab / Click)"}`, lane.x, 38);
+
+    // Compact preview of consecutive upcoming orders in this lane
+    if (lane.queue && lane.queue.length > 0) {
+      ctx.font = "600 10px Inter, Segoe UI, system-ui, sans-serif";
+      const startX = lane.x - 76;
+      lane.queue.slice(0, 3).forEach((q, i) => {
+        const qx = startX + i * 54;
+        ctx.fillStyle = "rgba(19, 24, 38, 0.85)";
+        ctx.strokeStyle = i === 0 ? q.color : "rgba(255,255,255,0.18)";
+        ctx.lineWidth = i === 0 ? 1.5 : 1;
+        ctx.beginPath();
+        ctx.roundRect(qx - 22, 48, 44, 18, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = i === 0 ? q.color : "#cdd4e6";
+        ctx.fillText(`${q.widthMm}`, qx, 60);
+      });
+    }
 
     // Horizontal brass ruler rail (compact per lane)
     ctx.fillStyle = "#1d2438";

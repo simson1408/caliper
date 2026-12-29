@@ -41,11 +41,10 @@
   // Scale factor: 1 mm = 1.9 canvas pixels so widths look crisp and readable
   const PX_PER_MM = 1.9;
 
-  // Faster pacing & narrow precision alignment tolerances
-  const PASS_TOLERANCE_MM = 6;
-  const PERFECT_TOLERANCE_MM = 2;
-  const BASE_SPEED = 112; // pixels per second (high intensity)
-  const INTER_ORDER_DELAY_MS = 140; // very rapid object spawning
+  // High-precision pacing & narrow alignment tolerances
+  const PASS_TOLERANCE_MM = 4;
+  const PERFECT_TOLERANCE_MM = 1;
+  const BASE_SPEED = 148; // pixels per second (rapidly moving objects)
   const ROUND_TIME_LIMIT = 45; // seconds
   let roundTimeLeft = ROUND_TIME_LIMIT;
 
@@ -162,9 +161,9 @@
   let caliperXOffset = 0; // gentle side-to-side sway in px
   let swayTime = 0;
   const SWAY_AMPLITUDE = 42; // compact sway so lanes stay cleanly separated
-  const SWAY_SPEED = 0.88;
-  const POS_PERFECT_PX = 18;
-  const POS_PASS_PX = 36;
+  const SWAY_SPEED = 1.15;
+  const POS_PERFECT_PX = 10;
+  const POS_PASS_PX = 22;
   // Solar Penumbra state (faster, wider moving shadow that frequently locks calipers)
   const PENUMBRA_WIDTH = 310;
   const PENUMBRA_SPEED = 112; // px/s sweeping left -> right
@@ -439,9 +438,11 @@
       return;
     }
 
+    // Unpredictable spawn interval per lane (90 ms to 620 ms)
+    const randomDelay = 90 + Math.floor(Math.random() * 530);
     setTimeout(() => {
       if (running) spawnOrderForLane(lane, -70);
-    }, INTER_ORDER_DELAY_MS);
+    }, randomDelay);
   }
 
   function finishRun(completed) {

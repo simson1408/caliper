@@ -100,6 +100,11 @@
   const POS_PERFECT_PX = 16;
   const POS_PASS_PX = 34;
   let lockedInTime = 0;       // how long the player held alignment early (speed bonus)
+  // Solar Penumbra state (moving shadow that gradually locks calipers)
+  const PENUMBRA_WIDTH = 210;
+  const PENUMBRA_SPEED = 62; // px/s sweeping left -> right
+  let penumbraX = -260;
+  let penumbraLock = 0;      // 0 = unlocked, 1 = fully locked
   let feedback = null; // { text, sub, color, life, maxLife }
   let particles = [];
   let stars = Array.from({ length: 60 }, () => ({
@@ -140,6 +145,10 @@
       beamAngleDeg = Math.max(-MAX_TILT_DEG, Math.min(MAX_TILT_DEG, val));
       gapSlider.value = String(Math.round(beamAngleDeg));
       currentWidthEl.textContent = `${beamAngleDeg >= 0 ? "+" : ""}${beamAngleDeg.toFixed(1)}°`;
+      return;
+    }
+    if (penumbraLock >= 0.85 && running) {
+      gapSlider.value = String(caliperGap);
       return;
     }
     targetGap = clampGap(Math.round(val));
@@ -372,6 +381,8 @@
     } else {
       caliperXOffset = 0;
       swayTime = 0;
+      penumbraX = -260;
+      penumbraLock = 0;
       setGap(96);
       nextOrder();
     }
@@ -482,12 +493,29 @@
       return;
     }
 
-    // Smooth, slow keyboard movement
-    const adjustSpeed = keys.slow ? 42 : 76; // mm per second
-    if (keys.left) {
+    // Update Solar Penumbra sweep & gradual caliper lock
+    penumbraX += PENUMBRA_SPEED * dt;
+    if (penumbraX - PENUMBRA_WIDTH / 2 > W + 120) {
+      penumbraX = -PENUMBRA_WIDTH - 140;
+    }
+    const caliperCx = CENTER_X + caliperXOffset;
+    const distToShadow = Math.abs(caliperCx - penumbraX);
+    const inPenumbra = distToShadow < PENUMBRA_WIDTH / 2;
+    if (inPenumbra) {
+      // Gradual lock intensifies closer to shadow core
+      const intensity = 1 - distToShadow / (PENUMBRA_WIDTH / 2);
+      penumbraLock = Math.min(1, penumbraLock + (0.75 + intensity * 1.1) * dt);
+    } else {
+      penumbraLock = Math.max(0, penumbraLock - 1.2 * dt);
+    }
+
+    // Smooth keyboard movement, slowed and then locked by the Solar Penumbra
+    const lockFactor = Math.max(0, 1 - penumbraLock * 1.18);
+    const adjustSpeed = (keys.slow ? 42 : 76) * lockFactor; // mm per second
+    if (keys.left && lockFactor > 0.05) {
       setGap(caliperGap - adjustSpeed * dt);
     }
-    if (keys.right) {
+    if (keys.right && lockFactor > 0.05) {
       setGap(caliperGap + adjustSpeed * dt);
     }
 
@@ -680,15 +708,40 @@
     ctx.stroke();
 
     // Live readout pill below rail
-    ctx.fillStyle = inPerfect ? "#4ade80" : inPass ? "#5ce1e6" : "#f2d594";
+    const isLocked = penumbraLock >= 0.85;
+    const isLocking = penumbraLock >= 0.15 && !isLocked;
+    ctx.fillStyle = isLocked
+      ? "#fbbf24"
+      : inPerfect
+      ? "#4ade80"
+      : inPass
+      ? "#5ce1e6"
+      : "#f2d594";
     ctx.font = "700 14px Inter, Segoe UI, system-ui, sans-serif";
     ctx.textAlign = "center";
-    const statusText = inPerfect ? "LOCKED • PERFECT" : inPass ? "GOOD • IN RANGE" : "MATCH WIDTH & TIMING";
+    const statusText = isLocked
+      ? "PENUMBRA LOCKED"
+      : isLocking
+      ? `LOCKING ${Math.round(penumbraLock * 100)}%`
+      : inPerfect
+      ? "LOCKED • PERFECT"
+      : inPass
+      ? "GOOD • IN RANGE"
+      : "MATCH WIDTH & TIMING";
     ctx.fillText(
       `${Math.round(caliperGap)} mm  •  ${currentObj && !currentObj.resolved ? statusText : "READY"}`,
       cx,
       railY + 34
     );
+
+    // Thin lock meter above the rail when affected by the penumbra
+    if (penumbraLock > 0.05) {
+      const mw = 140;
+      ctx.fillStyle = "rgba(0,0,0,0.45)";
+      ctx.fillRect(cx - mw / 2, railY + 14, mw, 5);
+      ctx.fillStyle = isLocked ? "#f87171" : "#fbbf24";
+      ctx.fillRect(cx - mw / 2, railY + 14, mw * penumbraLock, 5);
+    }
     ctx.restore();
   }
 
@@ -866,6 +919,36 @@
     ctx.restore();
   }
 
+  function drawPenumbra() {
+    const left = penumbraX - PENUMBRA_WIDTH / 2;
+    const grad = ctx.createLinearGradient(left, 0, left + PENUMBRA_WIDTH, 0);
+    grad.addColorStop(0, "rgba(6, 8, 16, 0)");
+    grad.addColorStop(0.22, "rgba(10, 12, 24, 0.52)");
+    grad.addColorStop(0.5, "rgba(5, 6, 14, 0.82)");
+    grad.addColorStop(0.78, "rgba(10, 12, 24, 0.52)");
+    grad.addColorStop(1, "rgba(6, 8, 16, 0)");
+
+    ctx.save();
+    ctx.fillStyle = grad;
+    ctx.fillRect(left, 0, PENUMBRA_WIDTH, H);
+
+    // Subtle amber eclipse rim warning line at shadow center
+    ctx.setLineDash([4, 6]);
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(penumbraX, 0);
+    ctx.lineTo(penumbraX, H);
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(251, 191, 36, 0.78)";
+    ctx.font = "700 11px Inter, Segoe UI, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("SOLAR PENUMBRA", penumbraX, 26);
+    ctx.restore();
+  }
+
   function render() {
     drawBackground();
     if (mode === "balance") {
@@ -875,6 +958,7 @@
     }
     drawTargetBracket();
     drawIncomingObject();
+    drawPenumbra();
     drawCaliper();
     drawFeedbackAndParticles();
   }

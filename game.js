@@ -698,8 +698,141 @@
     }
   }
 
+  function drawBalanceScene() {
+    const pivotY = CALIPER_Y - 120;
+    const rad = (beamAngleDeg * Math.PI) / 180;
+    const absPos = Math.abs(crystalPos);
+    const inSweet = absPos <= 34;
+    const inSafe = absPos <= 78;
+
+    // Gentle disturbance wind indicator near top of beam
+    if (Math.abs(disturbance) > 6) {
+      const dir = disturbance > 0 ? 1 : -1;
+      const strength = Math.min(1, Math.abs(disturbance) / 42);
+      ctx.save();
+      ctx.globalAlpha = 0.35 + strength * 0.45;
+      ctx.fillStyle = "#5ce1e6";
+      ctx.font = "600 13px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        dir > 0 ? "GENTLE DRIFT  →" : "←  GENTLE DRIFT",
+        CENTER_X + dir * 24,
+        pivotY - 115
+      );
+      ctx.strokeStyle = "#5ce1e6";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(CENTER_X - dir * 32, pivotY - 96);
+      ctx.lineTo(CENTER_X + dir * (32 + strength * 28), pivotY - 96);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Pivot pedestal
+    ctx.save();
+    ctx.fillStyle = "#1b2236";
+    ctx.strokeStyle = "rgba(212, 175, 106, 0.5)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(CENTER_X, pivotY + 6);
+    ctx.lineTo(CENTER_X - 36, pivotY + 78);
+    ctx.lineTo(CENTER_X + 36, pivotY + 78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#f2d594";
+    ctx.beginPath();
+    ctx.arc(CENTER_X, pivotY + 6, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Rotated beam + target zone + glowing crystal
+    ctx.save();
+    ctx.translate(CENTER_X, pivotY);
+    ctx.rotate(rad);
+
+    // Center target zone highlight on beam
+    ctx.fillStyle = inSweet ? "rgba(74, 222, 128, 0.25)" : inSafe ? "rgba(92, 225, 230, 0.16)" : "rgba(255, 255, 255, 0.08)";
+    ctx.beginPath();
+    ctx.roundRect(-34, -10, 68, 20, 6);
+    ctx.fill();
+
+    // Brass balance beam
+    ctx.fillStyle = "#1d2438";
+    ctx.strokeStyle = inSweet ? "#4ade80" : inSafe ? "#5ce1e6" : "#d4af6a";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(-BEAM_HALF_LEN, -8, BEAM_HALF_LEN * 2, 16, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // End bumpers
+    ctx.fillStyle = "#d4af6a";
+    ctx.fillRect(-BEAM_HALF_LEN - 4, -14, 8, 28);
+    ctx.fillRect(BEAM_HALF_LEN - 4, -14, 8, 28);
+
+    // Center tick & safe ticks
+    ctx.fillStyle = "rgba(255,255,255,0.4)";
+    ctx.fillRect(-1, -18, 2, 10);
+    ctx.fillRect(-34, -14, 1.5, 6);
+    ctx.fillRect(34, -14, 1.5, 6);
+
+    // Glowing crystal resting on beam
+    const cy = -28;
+    const pulse = 1 + Math.sin(glowPulse) * 0.12;
+    const glowColor = inSweet ? "#4ade80" : inSafe ? "#5ce1e6" : "#fbbf24";
+    const grad = ctx.createRadialGradient(crystalPos, cy, 4, crystalPos, cy, 40 * pulse);
+    grad.addColorStop(0, `${glowColor}cc`);
+    grad.addColorStop(0.5, `${glowColor}44`);
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(crystalPos, cy, 40 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Diamond crystal shape
+    ctx.fillStyle = inSweet ? "#bbf7d0" : inSafe ? "#cffafe" : "#fef3c7";
+    ctx.strokeStyle = glowColor;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(crystalPos, cy - 22);
+    ctx.lineTo(crystalPos + 16, cy);
+    ctx.lineTo(crystalPos, cy + 20);
+    ctx.lineTo(crystalPos - 16, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner crystal facet
+    ctx.strokeStyle = "rgba(255,255,255,0.65)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(crystalPos, cy - 22);
+    ctx.lineTo(crystalPos, cy + 20);
+    ctx.moveTo(crystalPos - 16, cy);
+    ctx.lineTo(crystalPos + 16, cy);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Status caption
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.font = "700 14px Inter, Segoe UI, system-ui, sans-serif";
+    ctx.fillStyle = inSweet ? "#4ade80" : inSafe ? "#5ce1e6" : "#fbbf24";
+    const status = inSweet ? "CENTERED • PERFECT" : inSafe ? "BALANCING • SAFE" : "TILT TO CENTER";
+    ctx.fillText(status, CENTER_X, pivotY + 118);
+    ctx.restore();
+  }
+
   function render() {
     drawBackground();
+    if (mode === "balance") {
+      drawBalanceScene();
+      drawFeedbackAndParticles();
+      return;
+    }
     drawTargetBracket();
     drawIncomingObject();
     drawCaliper();
@@ -718,13 +851,14 @@
 
   // Controls
   gapSlider.addEventListener("input", () => setGap(Number(gapSlider.value)));
-  nudgeMinus.addEventListener("click", () => setGap(caliperGap - 4));
-  nudgePlus.addEventListener("click", () => setGap(caliperGap + 4));
+  nudgeMinus.addEventListener("click", () => setGap(mode === "balance" ? beamAngleDeg - 2 : caliperGap - 4));
+  nudgePlus.addEventListener("click", () => setGap(mode === "balance" ? beamAngleDeg + 2 : caliperGap + 4));
 
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
-    const delta = e.deltaY > 0 ? -4 : 4;
-    setGap(caliperGap + delta);
+    const step = mode === "balance" ? 1.5 : 4;
+    const delta = e.deltaY > 0 ? -step : step;
+    setGap(mode === "balance" ? beamAngleDeg + delta : caliperGap + delta);
   }, { passive: false });
 
   window.addEventListener("keydown", (e) => {
@@ -751,9 +885,32 @@
     }
   });
 
-  startBtn.addEventListener("click", () => startGame("intro"));
-  retryBtn.addEventListener("click", () => startGame("intro"));
-  endlessBtn.addEventListener("click", () => startGame("endless"));
+  function selectMenuMode(m) {
+    selectedMenuMode = m;
+    if (m === "balance") {
+      modeAlignBtn.classList.remove("active");
+      modeBalanceBtn.classList.add("active");
+      modeDescEl.innerHTML =
+        "Gently tilt the brass beam to keep the <strong>glowing crystal</strong> centered while small random drifts nudge it off course.";
+      tipPrimaryEl.textContent = "Tilt beam";
+      modeHintEl.textContent = "Small, calm tilts work best. Stay centered for 30 seconds.";
+      startBtn.textContent = "Start Balancing";
+    } else {
+      modeBalanceBtn.classList.remove("active");
+      modeAlignBtn.classList.add("active");
+      modeDescEl.innerHTML =
+        "Incoming eclipse discs have different widths. Adjust the brass caliper jaws so the gap matches the required <strong>ORDER</strong> width before each disc passes through.";
+      tipPrimaryEl.textContent = "Adjust gap";
+      modeHintEl.textContent = "Take your time — movement is slow and the alignment window is generous.";
+      startBtn.textContent = "Start Alignment";
+    }
+  }
+
+  modeAlignBtn.addEventListener("click", () => selectMenuMode("intro"));
+  modeBalanceBtn.addEventListener("click", () => selectMenuMode("balance"));
+  startBtn.addEventListener("click", () => startGame(selectedMenuMode));
+  retryBtn.addEventListener("click", () => startGame(mode));
+  endlessBtn.addEventListener("click", () => startGame(mode === "balance" ? "intro" : "balance"));
 
   // Initial static frame
   render();

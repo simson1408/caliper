@@ -92,19 +92,33 @@
   let currentCenterStreak = 0;
   let glowPulse = 0;
 
-  let currentObj = null;
-  let caliperXOffset = 0; // slow side-to-side sway in px
+  // Two independent sorting lanes
+  const LANE_X = [265, 635];
+  let activeLane = 0; // 0 = left lane, 1 = right lane
+  let lanes = [];
+
+  function createLaneState(idx) {
+    return {
+      idx,
+      x: LANE_X[idx],
+      caliperGap: idx === 0 ? 84 : 112,
+      currentObj: null,
+      lockedInTime: 0,
+      penumbraLock: 0,
+      nextTimer: null,
+    };
+  }
+
+  let caliperXOffset = 0; // gentle side-to-side sway in px
   let swayTime = 0;
-  const SWAY_AMPLITUDE = 120; // px left/right from center
-  const SWAY_SPEED = 0.88;    // rad/s
-  const POS_PERFECT_PX = 16;
-  const POS_PASS_PX = 34;
-  let lockedInTime = 0;       // how long the player held alignment early (speed bonus)
+  const SWAY_AMPLITUDE = 42; // compact sway so lanes stay cleanly separated
+  const SWAY_SPEED = 0.88;
+  const POS_PERFECT_PX = 18;
+  const POS_PASS_PX = 36;
   // Solar Penumbra state (moving shadow that gradually locks calipers)
   const PENUMBRA_WIDTH = 210;
   const PENUMBRA_SPEED = 62; // px/s sweeping left -> right
   let penumbraX = -260;
-  let penumbraLock = 0;      // 0 = unlocked, 1 = fully locked
   let feedback = null; // { text, sub, color, life, maxLife }
   let particles = [];
   let stars = Array.from({ length: 60 }, () => ({
@@ -147,14 +161,26 @@
       currentWidthEl.textContent = `${beamAngleDeg >= 0 ? "+" : ""}${beamAngleDeg.toFixed(1)}°`;
       return;
     }
-    if (penumbraLock >= 0.85 && running) {
-      gapSlider.value = String(caliperGap);
+    const lane = lanes[activeLane];
+    if (!lane) return;
+    if (lane.penumbraLock >= 0.85 && running) {
+      gapSlider.value = String(lane.caliperGap);
       return;
     }
-    targetGap = clampGap(Math.round(val));
-    caliperGap = targetGap;
-    gapSlider.value = String(caliperGap);
-    currentWidthEl.textContent = `${Math.round(caliperGap)} mm`;
+    lane.caliperGap = clampGap(Math.round(val));
+    caliperGap = lane.caliperGap;
+    gapSlider.value = String(lane.caliperGap);
+    currentWidthEl.textContent = `${Math.round(lane.caliperGap)} mm`;
+  }
+
+  function setActiveLane(idx) {
+    if (mode === "balance" || !lanes[idx]) return;
+    activeLane = idx;
+    const lane = lanes[activeLane];
+    caliperGap = lane.caliperGap;
+    gapSlider.value = String(lane.caliperGap);
+    currentWidthEl.textContent = `${Math.round(lane.caliperGap)} mm`;
+    targetWidthEl.textContent = lane.currentObj ? `${lane.currentObj.widthMm} mm` : "-- mm";
   }
 
   function configureSliderForMode(m) {
@@ -180,16 +206,12 @@
     }
   }
 
-  function nextOrder() {
-    let spec;
-    if (mode === "intro") {
-      if (orderIndex >= INTRO_ORDERS.length) {
-        finishRun(true);
-        return;
-      }
-      spec = INTRO_ORDERS[orderIndex];
+  function spawnOrderForLane(lane, staggerY = -70) {
     const palette = ["#5ce1e6", "#a78bfa", "#fbbf24", "#4ade80", "#f472b6", "#fb923c"];
-    if (mode !== "intro") {
+    let spec;
+    if (mode === "intro" && orderIndex < INTRO_ORDERS.length) {
+      spec = INTRO_ORDERS[(orderIndex + lane.idx) % INTRO_ORDERS.length];
+    } else {
       const widthMm = 38 + Math.floor(Math.random() * 128);
       const label =
         widthMm < 54 ? "TINY" :
@@ -203,20 +225,33 @@
       };
     }
 
-    currentObj = {
+    lane.currentObj = {
       widthMm: spec.widthMm,
       label: spec.label,
       color: spec.color,
-      y: -70,
+      y: staggerY,
       speed: mode === "intro"
-        ? BASE_SPEED + orderIndex * 3.5
-        : Math.min(130, BASE_SPEED + orderIndex * 4.5),
+        ? BASE_SPEED + Math.min(28, orderIndex * 2.5)
+        : Math.min(130, BASE_SPEED + orderIndex * 4),
       resolved: false,
     };
-    lockedInTime = 0;
-
-    targetWidthEl.textContent = `${spec.widthMm} mm`;
+    lane.lockedInTime = 0;
+    if (lane.idx === activeLane) {
+      targetWidthEl.textContent = `${spec.widthMm} mm`;
+    }
     updateHUD();
+  }
+
+  function nextOrder() {
+    if (mode === "intro" && orderIndex >= INTRO_ORDERS.length) {
+      finishRun(true);
+      return;
+    }
+    lanes.forEach((lane, i) => {
+      if (!lane.currentObj) {
+        spawnOrderForLane(lane, i === 0 ? -70 : -230);
+      }
+    });
   }
 
   function updateHUD() {
@@ -227,12 +262,12 @@
     livesEl.textContent = String(lives);
   }
 
-  function spawnParticles(y, color, count = 18) {
+  function spawnParticles(y, color, count = 18, x = CENTER_X) {
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 50 + Math.random() * 150;
       particles.push({
-        x: CENTER_X,
+        x,
         y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
@@ -244,18 +279,18 @@
     }
   }
 
-  function resolveCurrentObject() {
-    if (!currentObj || currentObj.resolved) return;
-    currentObj.resolved = true;
+  function resolveLaneObject(lane) {
+    const obj = lane.currentObj;
+    if (!obj || obj.resolved) return;
+    obj.resolved = true;
 
-    const diff = Math.abs(caliperGap - currentObj.widthMm);
+    const diff = Math.abs(lane.caliperGap - obj.widthMm);
     const posDiff = Math.abs(caliperXOffset);
     const widthPerfect = diff <= PERFECT_TOLERANCE_MM;
     const widthPass = diff <= PASS_TOLERANCE_MM;
     const posPerfect = posDiff <= POS_PERFECT_PX;
     const posPass = posDiff <= POS_PASS_PX;
-
-    const speedBonus = Math.min(100, Math.round(lockedInTime * 60));
+    const speedBonus = Math.min(100, Math.round(lane.lockedInTime * 60));
 
     if (widthPerfect && posPerfect) {
       perfectCount++;
@@ -264,13 +299,13 @@
       const pts = 200 + streak * 30 + speedBonus;
       score += pts;
       feedback = {
-        text: speedBonus >= 35 ? "FAST PERFECT SORT!" : "PERFECT SORT",
+        text: speedBonus >= 35 ? `LANE ${lane.idx + 1} • FAST PERFECT!` : `LANE ${lane.idx + 1} • PERFECT`,
         sub: `Gap ±${Math.round(diff)}mm • Speed +${speedBonus}  +${pts}`,
         color: "#4ade80",
         life: 1.25,
         maxLife: 1.25,
       };
-      spawnParticles(CALIPER_Y, "#4ade80", 26);
+      spawnParticles(CALIPER_Y, "#4ade80", 22, lane.x);
       playTone(587.33, 0.12, "sine", 0.09);
       setTimeout(() => playTone(880, 0.16, "sine", 0.08), 70);
     } else if (widthPass && posPass) {
@@ -279,28 +314,28 @@
       const pts = 120 + streak * 18 + Math.round(speedBonus * 0.6);
       score += pts;
       feedback = {
-        text: speedBonus >= 35 ? "QUICK SORT" : "SORTED",
+        text: speedBonus >= 35 ? `LANE ${lane.idx + 1} • QUICK SORT` : `LANE ${lane.idx + 1} • SORTED`,
         sub: `Gap ±${Math.round(diff)}mm • Speed +${Math.round(speedBonus * 0.6)}  +${pts}`,
         color: "#5ce1e6",
         life: 1.15,
         maxLife: 1.15,
       };
-      spawnParticles(CALIPER_Y, "#5ce1e6", 14);
+      spawnParticles(CALIPER_Y, "#5ce1e6", 14, lane.x);
       playTone(493.88, 0.14, "triangle", 0.08);
     } else {
       streak = 0;
       lives = Math.max(0, lives - 1);
       const reasons = [];
-      if (!widthPass) reasons.push(caliperGap < currentObj.widthMm ? "Too narrow" : "Too wide");
+      if (!widthPass) reasons.push(lane.caliperGap < obj.widthMm ? "Too narrow" : "Too wide");
       if (!posPass) reasons.push("Off center");
       feedback = {
-        text: "MISALIGNED",
+        text: `LANE ${lane.idx + 1} • MISALIGNED`,
         sub: reasons.join(" • "),
         color: "#f87171",
         life: 1.25,
         maxLife: 1.25,
       };
-      spawnParticles(CALIPER_Y, "#f87171", 16);
+      spawnParticles(CALIPER_Y, "#f87171", 16, lane.x);
       playTone(196, 0.2, "sawtooth", 0.07);
     }
 
@@ -312,9 +347,13 @@
       return;
     }
 
-    // Shorter reaction pause between incoming objects
+    if (mode === "intro" && orderIndex >= INTRO_ORDERS.length) {
+      setTimeout(() => finishRun(true), 600);
+      return;
+    }
+
     setTimeout(() => {
-      if (running) nextOrder();
+      if (running) spawnOrderForLane(lane, -70);
     }, INTER_ORDER_DELAY_MS);
   }
 
@@ -382,8 +421,9 @@
       caliperXOffset = 0;
       swayTime = 0;
       penumbraX = -260;
-      penumbraLock = 0;
-      setGap(96);
+      lanes = [createLaneState(0), createLaneState(1)];
+      activeLane = 0;
+      setActiveLane(0);
       nextOrder();
     }
     requestAnimationFrame(loop);
@@ -493,30 +533,34 @@
       return;
     }
 
-    // Update Solar Penumbra sweep & gradual caliper lock
+    // Update Solar Penumbra sweep & gradual caliper lock per lane
     penumbraX += PENUMBRA_SPEED * dt;
     if (penumbraX - PENUMBRA_WIDTH / 2 > W + 120) {
       penumbraX = -PENUMBRA_WIDTH - 140;
     }
-    const caliperCx = CENTER_X + caliperXOffset;
-    const distToShadow = Math.abs(caliperCx - penumbraX);
-    const inPenumbra = distToShadow < PENUMBRA_WIDTH / 2;
-    if (inPenumbra) {
-      // Gradual lock intensifies closer to shadow core
-      const intensity = 1 - distToShadow / (PENUMBRA_WIDTH / 2);
-      penumbraLock = Math.min(1, penumbraLock + (0.75 + intensity * 1.1) * dt);
-    } else {
-      penumbraLock = Math.max(0, penumbraLock - 1.2 * dt);
+    for (const lane of lanes) {
+      const caliperCx = lane.x + caliperXOffset;
+      const distToShadow = Math.abs(caliperCx - penumbraX);
+      const inPenumbra = distToShadow < PENUMBRA_WIDTH / 2;
+      if (inPenumbra) {
+        const intensity = 1 - distToShadow / (PENUMBRA_WIDTH / 2);
+        lane.penumbraLock = Math.min(1, lane.penumbraLock + (0.75 + intensity * 1.1) * dt);
+      } else {
+        lane.penumbraLock = Math.max(0, lane.penumbraLock - 1.2 * dt);
+      }
     }
 
-    // Smooth keyboard movement, slowed and then locked by the Solar Penumbra
-    const lockFactor = Math.max(0, 1 - penumbraLock * 1.18);
-    const adjustSpeed = (keys.slow ? 42 : 76) * lockFactor; // mm per second
-    if (keys.left && lockFactor > 0.05) {
-      setGap(caliperGap - adjustSpeed * dt);
-    }
-    if (keys.right && lockFactor > 0.05) {
-      setGap(caliperGap + adjustSpeed * dt);
+    // Active lane keyboard movement, slowed and then locked by its Solar Penumbra
+    const curLane = lanes[activeLane];
+    if (curLane) {
+      const lockFactor = Math.max(0, 1 - curLane.penumbraLock * 1.18);
+      const adjustSpeed = (keys.slow ? 42 : 84) * lockFactor;
+      if (keys.left && lockFactor > 0.05) {
+        setGap(curLane.caliperGap - adjustSpeed * dt);
+      }
+      if (keys.right && lockFactor > 0.05) {
+        setGap(curLane.caliperGap + adjustSpeed * dt);
+      }
     }
 
     // Slow side-to-side caliper sway
@@ -524,15 +568,17 @@
     swayTime += SWAY_SPEED * swayScale * dt;
     caliperXOffset = Math.sin(swayTime) * SWAY_AMPLITUDE;
 
-    if (currentObj && !currentObj.resolved) {
-      // Track how early the player matched the required width for the speed bonus
-      if (Math.abs(caliperGap - currentObj.widthMm) <= PASS_TOLERANCE_MM) {
-        lockedInTime += dt;
-      }
-      const timeScale = keys.slow ? 0.5 : 1;
-      currentObj.y += currentObj.speed * timeScale * dt;
-      if (currentObj.y >= CALIPER_Y) {
-        resolveCurrentObject();
+    const timeScale = keys.slow ? 0.5 : 1;
+    for (const lane of lanes) {
+      const obj = lane.currentObj;
+      if (obj && !obj.resolved) {
+        if (Math.abs(lane.caliperGap - obj.widthMm) <= PASS_TOLERANCE_MM) {
+          lane.lockedInTime += dt;
+        }
+        obj.y += obj.speed * timeScale * dt;
+        if (obj.y >= CALIPER_Y) {
+          resolveLaneObject(lane);
+        }
       }
     }
 
@@ -589,11 +635,12 @@
     ctx.stroke();
   }
 
-  function drawTargetBracket() {
-    if (!currentObj || currentObj.resolved) return;
+  function drawTargetBracketForLane(lane) {
+    const obj = lane.currentObj;
+    if (!obj || obj.resolved) return;
 
-    const half = (currentObj.widthMm * PX_PER_MM) / 2;
-    const diff = Math.abs(caliperGap - currentObj.widthMm);
+    const half = (obj.widthMm * PX_PER_MM) / 2;
+    const diff = Math.abs(lane.caliperGap - obj.widthMm);
     const inPerfect = diff <= PERFECT_TOLERANCE_MM;
     const inPass = diff <= PASS_TOLERANCE_MM;
 
@@ -601,105 +648,110 @@
       ? "rgba(74, 222, 128, 0.7)"
       : inPass
       ? "rgba(92, 225, 230, 0.65)"
-      : "rgba(255, 255, 255, 0.25)";
+      : "rgba(255, 255, 255, 0.22)";
 
     ctx.save();
     ctx.setLineDash([5, 5]);
     ctx.strokeStyle = bracketColor;
     ctx.lineWidth = 2;
 
-    // Left & right guide lines showing exact required width
     ctx.beginPath();
-    ctx.moveTo(CENTER_X - half, Math.max(0, currentObj.y));
-    ctx.lineTo(CENTER_X - half, CALIPER_Y + 26);
-    ctx.moveTo(CENTER_X + half, Math.max(0, currentObj.y));
-    ctx.lineTo(CENTER_X + half, CALIPER_Y + 26);
+    ctx.moveTo(lane.x - half, Math.max(0, obj.y));
+    ctx.lineTo(lane.x - half, CALIPER_Y + 26);
+    ctx.moveTo(lane.x + half, Math.max(0, obj.y));
+    ctx.lineTo(lane.x + half, CALIPER_Y + 26);
     ctx.stroke();
     ctx.restore();
   }
 
-  function drawIncomingObject() {
-    if (!currentObj || currentObj.resolved) return;
+  function drawIncomingObjectForLane(lane) {
+    const obj = lane.currentObj;
+    if (!obj || obj.resolved) return;
 
-    const r = (currentObj.widthMm * PX_PER_MM) / 2;
-    const y = currentObj.y;
+    const r = (obj.widthMm * PX_PER_MM) / 2;
+    const y = obj.y;
+    const x = lane.x;
 
     ctx.save();
-    // Outer eclipse glow
-    const glow = ctx.createRadialGradient(CENTER_X, y, r * 0.5, CENTER_X, y, r * 1.45);
-    glow.addColorStop(0, `${currentObj.color}55`);
+    const glow = ctx.createRadialGradient(x, y, r * 0.5, x, y, r * 1.45);
+    glow.addColorStop(0, `${obj.color}55`);
     glow.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(CENTER_X, y, r * 1.45, 0, Math.PI * 2);
+    ctx.arc(x, y, r * 1.45, 0, Math.PI * 2);
     ctx.fill();
 
-    // Disc body
     ctx.fillStyle = "#101524";
-    ctx.strokeStyle = currentObj.color;
+    ctx.strokeStyle = obj.color;
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.arc(CENTER_X, y, r, 0, Math.PI * 2);
+    ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Horizontal width measurement arrow inside the object
     ctx.strokeStyle = "rgba(255,255,255,0.55)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(CENTER_X - r + 6, y);
-    ctx.lineTo(CENTER_X + r - 6, y);
+    ctx.moveTo(x - r + 6, y);
+    ctx.lineTo(x + r - 6, y);
     ctx.stroke();
 
-    // Label & mm badge
     ctx.fillStyle = "#eef1f7";
-    ctx.font = "700 18px Inter, Segoe UI, system-ui, sans-serif";
+    ctx.font = "700 16px Inter, Segoe UI, system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(`${currentObj.widthMm} mm`, CENTER_X, y - 14);
+    ctx.fillText(`${obj.widthMm} mm`, x, y - 13);
 
-    ctx.fillStyle = currentObj.color;
-    ctx.font = "600 11px Inter, Segoe UI, system-ui, sans-serif";
-    ctx.fillText(currentObj.label, CENTER_X, y + 15);
+    ctx.fillStyle = obj.color;
+    ctx.font = "600 10px Inter, Segoe UI, system-ui, sans-serif";
+    ctx.fillText(obj.label, x, y + 14);
     ctx.restore();
   }
 
-  function drawCaliper() {
-    const cx = CENTER_X + caliperXOffset;
-    const half = (caliperGap * PX_PER_MM) / 2;
-    const diff = currentObj && !currentObj.resolved ? Math.abs(caliperGap - currentObj.widthMm) : 999;
+  function drawCaliperForLane(lane) {
+    const isActive = lane.idx === activeLane;
+    const cx = lane.x + caliperXOffset;
+    const half = (lane.caliperGap * PX_PER_MM) / 2;
+    const obj = lane.currentObj;
+    const diff = obj && !obj.resolved ? Math.abs(lane.caliperGap - obj.widthMm) : 999;
     const posDiff = Math.abs(caliperXOffset);
     const inPerfect = diff <= PERFECT_TOLERANCE_MM && posDiff <= POS_PERFECT_PX;
     const inPass = diff <= PASS_TOLERANCE_MM && posDiff <= POS_PASS_PX;
 
-    const jawColor = inPerfect ? "#4ade80" : inPass ? "#5ce1e6" : "#d4af6a";
+    const jawColor = inPerfect ? "#4ade80" : inPass ? "#5ce1e6" : isActive ? "#f2d594" : "#8c96b0";
     const railY = CALIPER_Y + 62;
 
-    // Main horizontal brass ruler rail (moves slowly with caliper)
+    ctx.save();
+    if (!isActive) ctx.globalAlpha = 0.62;
+
+    // Active lane highlight header
+    if (isActive) {
+      ctx.strokeStyle = "rgba(242, 213, 148, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(lane.x - 165, 16, 330, H - 32, 14);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = isActive ? "#f2d594" : "#8c96b0";
+    ctx.font = "700 11px Inter, Segoe UI, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`LANE ${lane.idx + 1}${isActive ? " • ACTIVE" : " (Tab / Click)"}`, lane.x, 38);
+
+    // Horizontal brass ruler rail (compact per lane)
     ctx.fillStyle = "#1d2438";
-    ctx.strokeStyle = "rgba(212, 175, 106, 0.45)";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = isActive ? "rgba(242, 213, 148, 0.75)" : "rgba(212, 175, 106, 0.3)";
+    ctx.lineWidth = isActive ? 2.5 : 1.5;
     ctx.beginPath();
-    ctx.roundRect(cx - 310, railY - 8, 620, 16, 8);
+    ctx.roundRect(cx - 165, railY - 8, 330, 16, 8);
     ctx.fill();
     ctx.stroke();
 
-    // Ruler tick marks (every 10 mm)
-    ctx.fillStyle = "rgba(255,255,255,0.28)";
-    for (let mm = 40; mm <= 170; mm += 10) {
-      const dx = (mm * PX_PER_MM) / 2;
-      const major = mm % 20 === 0;
-      ctx.fillRect(cx - dx, railY - (major ? 14 : 10), 1.5, major ? 8 : 5);
-      ctx.fillRect(cx + dx, railY - (major ? 14 : 10), 1.5, major ? 8 : 5);
-    }
-
-    // Left jaw
+    // Left & right jaws
     drawJaw(cx - half, -1, jawColor, railY);
-    // Right jaw
     drawJaw(cx + half, 1, jawColor, railY);
 
-    // Gap indicator bar between jaws
-    ctx.save();
+    // Gap indicator bar
     ctx.strokeStyle = jawColor;
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -707,40 +759,29 @@
     ctx.lineTo(cx + half, CALIPER_Y);
     ctx.stroke();
 
-    // Live readout pill below rail
-    const isLocked = penumbraLock >= 0.85;
-    const isLocking = penumbraLock >= 0.15 && !isLocked;
-    ctx.fillStyle = isLocked
-      ? "#fbbf24"
-      : inPerfect
-      ? "#4ade80"
-      : inPass
-      ? "#5ce1e6"
-      : "#f2d594";
-    ctx.font = "700 14px Inter, Segoe UI, system-ui, sans-serif";
+    // Readout & lock state
+    const isLocked = lane.penumbraLock >= 0.85;
+    const isLocking = lane.penumbraLock >= 0.15 && !isLocked;
+    ctx.fillStyle = isLocked ? "#fbbf24" : inPerfect ? "#4ade80" : inPass ? "#5ce1e6" : "#f2d594";
+    ctx.font = "700 13px Inter, Segoe UI, system-ui, sans-serif";
     ctx.textAlign = "center";
     const statusText = isLocked
       ? "PENUMBRA LOCKED"
       : isLocking
-      ? `LOCKING ${Math.round(penumbraLock * 100)}%`
+      ? `LOCKING ${Math.round(lane.penumbraLock * 100)}%`
       : inPerfect
-      ? "LOCKED • PERFECT"
+      ? "PERFECT"
       : inPass
-      ? "GOOD • IN RANGE"
-      : "MATCH WIDTH & TIMING";
-    ctx.fillText(
-      `${Math.round(caliperGap)} mm  •  ${currentObj && !currentObj.resolved ? statusText : "READY"}`,
-      cx,
-      railY + 34
-    );
+      ? "IN RANGE"
+      : "READY";
+    ctx.fillText(`${Math.round(lane.caliperGap)} mm • ${statusText}`, cx, railY + 32);
 
-    // Thin lock meter above the rail when affected by the penumbra
-    if (penumbraLock > 0.05) {
-      const mw = 140;
+    if (lane.penumbraLock > 0.05) {
+      const mw = 120;
       ctx.fillStyle = "rgba(0,0,0,0.45)";
-      ctx.fillRect(cx - mw / 2, railY + 14, mw, 5);
+      ctx.fillRect(cx - mw / 2, railY + 13, mw, 5);
       ctx.fillStyle = isLocked ? "#f87171" : "#fbbf24";
-      ctx.fillRect(cx - mw / 2, railY + 14, mw * penumbraLock, 5);
+      ctx.fillRect(cx - mw / 2, railY + 13, mw * lane.penumbraLock, 5);
     }
     ctx.restore();
   }
@@ -956,10 +997,14 @@
       drawFeedbackAndParticles();
       return;
     }
-    drawTargetBracket();
-    drawIncomingObject();
+    for (const lane of lanes) {
+      drawTargetBracketForLane(lane);
+      drawIncomingObjectForLane(lane);
+    }
     drawPenumbra();
-    drawCaliper();
+    for (const lane of lanes) {
+      drawCaliperForLane(lane);
+    }
     drawFeedbackAndParticles();
   }
 
@@ -985,7 +1030,22 @@
     setGap(mode === "balance" ? beamAngleDeg + delta : caliperGap + delta);
   }, { passive: false });
 
+  canvas.addEventListener("click", (e) => {
+    if (mode === "balance" || !running) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * W;
+    setActiveLane(x < CENTER_X ? 0 : 1);
+  });
+
   window.addEventListener("keydown", (e) => {
+    if (e.code === "Tab" || e.code === "KeyQ" || e.code === "KeyE") {
+      if (mode !== "balance" && running) {
+        e.preventDefault();
+        setActiveLane(activeLane === 0 ? 1 : 0);
+      }
+    }
+    if (e.code === "Digit1" && mode !== "balance" && running) setActiveLane(0);
+    if (e.code === "Digit2" && mode !== "balance" && running) setActiveLane(1);
     if (e.code === "ArrowLeft" || e.code === "KeyA" || e.code === "ArrowDown" || e.code === "KeyS") {
       keys.left = true;
     }

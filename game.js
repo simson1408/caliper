@@ -44,22 +44,42 @@
   // Faster pacing & narrow precision alignment tolerances
   const PASS_TOLERANCE_MM = 6;
   const PERFECT_TOLERANCE_MM = 2;
-  const BASE_SPEED = 78; // pixels per second (brisk & rewarding)
-  const INTER_ORDER_DELAY_MS = 480; // shorter reaction pause between objects
+  const BASE_SPEED = 98; // pixels per second (fast & intense)
+  const INTER_ORDER_DELAY_MS = 380; // crisp reaction pause between objects
 
-  // Wider variety of object sizes (tiny, narrow, medium, wide, massive)
-  const INTRO_ORDERS = [
-    { widthMm: 96,  label: "STANDARD", color: "#5ce1e6" },
-    { widthMm: 42,  label: "TINY",     color: "#f472b6" },
-    { widthMm: 148, label: "MASSIVE",  color: "#fbbf24" },
-    { widthMm: 66,  label: "SLIM",     color: "#a78bfa" },
-    { widthMm: 122, label: "WIDE",     color: "#38bdf8" },
-    { widthMm: 50,  label: "MICRO",    color: "#f472b6" },
-    { widthMm: 162, label: "GIANT",    color: "#fb923c" },
-    { widthMm: 82,  label: "MEDIUM",   color: "#4ade80" },
-    { widthMm: 136, label: "BROAD",    color: "#fbbf24" },
-    { widthMm: 58,  label: "COMPACT",  color: "#a78bfa" },
+  // Three distinct object width patterns forming a more complex order sequence
+  const WIDTH_PATTERNS = [
+    {
+      name: "ALTERNATING",
+      orders: [
+        { widthMm: 46,  label: "TINY",    color: "#f472b6" },
+        { widthMm: 152, label: "MASSIVE", color: "#fbbf24" },
+        { widthMm: 54,  label: "SLIM",    color: "#f472b6" },
+        { widthMm: 142, label: "BROAD",   color: "#fbbf24" },
+      ],
+    },
+    {
+      name: "STAIRCASE",
+      orders: [
+        { widthMm: 58,  label: "STEP 1",  color: "#a78bfa" },
+        { widthMm: 86,  label: "STEP 2",  color: "#5ce1e6" },
+        { widthMm: 118, label: "STEP 3",  color: "#4ade80" },
+        { widthMm: 156, label: "STEP 4",  color: "#fb923c" },
+      ],
+    },
+    {
+      name: "SYNCOPATED",
+      orders: [
+        { widthMm: 132, label: "WIDE",    color: "#38bdf8" },
+        { widthMm: 44,  label: "MICRO",   color: "#f472b6" },
+        { widthMm: 102, label: "CORE",    color: "#4ade80" },
+        { widthMm: 162, label: "GIANT",   color: "#fb923c" },
+      ],
+    },
   ];
+  const INTRO_ORDERS = WIDTH_PATTERNS.flatMap((p) =>
+    p.orders.map((o) => ({ ...o, pattern: p.name }))
+  );
 
   // Game state
   let mode = "intro"; // "intro" | "endless" | "balance"
@@ -270,10 +290,13 @@
       widthMm: spec.widthMm,
       label: spec.label,
       color: spec.color,
+      pattern: spec.pattern || "ENDLESS",
       y: staggerY,
       speed: mode === "intro"
-        ? BASE_SPEED + Math.min(28, orderIndex * 2.5)
-        : Math.min(130, BASE_SPEED + orderIndex * 4),
+        ? BASE_SPEED + Math.min(36, orderIndex * 3)
+        : Math.min(155, BASE_SPEED + orderIndex * 4.5),
+      willShift: orderIndex > 1 && Math.random() < 0.35, // ~35% change width requirement mid-flight
+      shifted: false,
       resolved: false,
     };
     lane.lockedInTime = 0;
@@ -642,6 +665,18 @@
           lane.lockedInTime += dt;
         }
         obj.y += obj.speed * timeScale * dt;
+        // Changing caliper requirement mid-flight
+        if (obj.willShift && !obj.shifted && obj.y >= 170) {
+          obj.shifted = true;
+          const delta = Math.random() < 0.5 ? -24 : 24;
+          obj.widthMm = clampGap(obj.widthMm + delta);
+          obj.label = "SHIFTED!";
+          obj.color = "#fb923c";
+          if (lane.idx === activeLane) {
+            targetWidthEl.textContent = `${obj.widthMm} mm`;
+          }
+          playTone(392, 0.1, "square", 0.05);
+        }
         if (obj.y >= CALIPER_Y) {
           resolveLaneObject(lane);
         }

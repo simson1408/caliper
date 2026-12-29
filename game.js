@@ -573,19 +573,19 @@
     if (keys.left) setGap(beamAngleDeg - tiltSpeed * dt);
     if (keys.right) setGap(beamAngleDeg + tiltSpeed * dt);
 
-    // Unstable beam: stronger random disturbances & sudden directional reversals
+    // Escalating beam instability: stronger over time, rapid directional reversals
+    const difficultyScale = 1 + (BALANCE_DURATION - balanceTimeLeft) / BALANCE_DURATION * 0.9;
     disturbTimer -= dt;
     if (disturbTimer <= 0) {
-      disturbTimer = 0.75 + Math.random() * 1.1;
-      // Bias toward flipping direction sharply
+      disturbTimer = Math.max(0.45, (0.75 + Math.random() * 0.9) / difficultyScale);
       const flipSign = targetDisturbance === 0 ? (Math.random() < 0.5 ? -1 : 1) : -Math.sign(targetDisturbance);
-      targetDisturbance = flipSign * (68 + Math.random() * 52);
-      if (Math.random() < 0.55) {
-        crystalVel += flipSign * (75 + Math.random() * 60);
+      targetDisturbance = flipSign * (82 + Math.random() * 62) * difficultyScale;
+      if (Math.random() < 0.65) {
+        crystalVel += flipSign * (90 + Math.random() * 70) * difficultyScale;
         playTone(220, 0.08, "square", 0.05);
       }
     }
-    disturbance += (targetDisturbance - disturbance) * Math.min(1, dt * 3.4);
+    disturbance += (targetDisturbance - disturbance) * Math.min(1, dt * 4.2);
 
     // Physics: gravity component from beam tilt + small random disturbance + gentle damping
     const rad = (beamAngleDeg * Math.PI) / 180;
@@ -726,10 +726,25 @@
     miniCrystalVel += (Math.sin(miniRad) * 95 + miniDrift) * dt;
     miniCrystalVel *= Math.pow(0.24, dt);
     miniCrystalPos += miniCrystalVel * dt;
+    // Reduced recovery time: hitting either edge immediately damages crystal integrity (STOCK)
     if (Math.abs(miniCrystalPos) > 44) {
-      // Softly re-center with a gentle warning
-      miniCrystalPos = Math.sign(miniCrystalPos) * 44;
-      miniCrystalVel *= -0.35;
+      miniCrystalPos = 0;
+      miniCrystalVel = 0;
+      lives = Math.max(0, lives - 1);
+      streak = 0;
+      playTone(170, 0.22, "sawtooth", 0.08);
+      feedback = {
+        text: "CRYSTAL SHATTERED • -1 STOCK",
+        sub: "Maintain balance while sorting!",
+        color: "#f87171",
+        life: 1.0,
+        maxLife: 1.0,
+      };
+      updateHUD();
+      if (lives <= 0) {
+        setTimeout(() => finishRun(false), 400);
+        return;
+      }
     }
 
     // Update powerful Solar Storm shadows (multiple sweeping bands)

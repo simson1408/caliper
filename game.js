@@ -782,10 +782,10 @@
     const inPass = diff <= PASS_TOLERANCE_MM;
 
     const bracketColor = inPerfect
-      ? "rgba(74, 222, 128, 0.7)"
+      ? "rgba(74, 222, 128, 0.42)"
       : inPass
-      ? "rgba(92, 225, 230, 0.65)"
-      : "rgba(255, 255, 255, 0.22)";
+      ? "rgba(92, 225, 230, 0.34)"
+      : "rgba(255, 255, 255, 0.08)";
 
     ctx.save();
     ctx.setLineDash([5, 5]);
@@ -1214,6 +1214,25 @@
     ctx.restore();
   }
 
+  function drawDarkZones() {
+    // Upper & mid eclipse dark zones reducing visibility; glowing objects shine through
+    const z1 = ctx.createLinearGradient(0, 75, 0, 260);
+    z1.addColorStop(0, "rgba(4, 6, 12, 0.05)");
+    z1.addColorStop(0.5, "rgba(4, 6, 12, 0.72)");
+    z1.addColorStop(1, "rgba(4, 6, 12, 0.12)");
+    ctx.save();
+    ctx.fillStyle = z1;
+    ctx.fillRect(0, 75, W, 185);
+
+    // Subtle dark vignette around edges for reduced environmental visibility
+    const vig = ctx.createRadialGradient(CENTER_X, H / 2, 160, CENTER_X, H / 2, W * 0.62);
+    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vig.addColorStop(1, "rgba(3, 4, 10, 0.68)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
   function render() {
     drawBackground();
     if (mode === "balance") {
@@ -1225,6 +1244,7 @@
       drawTargetBracketForLane(lane);
       drawIncomingObjectForLane(lane);
     }
+    drawDarkZones();
     drawBarrierAndMiniCrystal();
     drawPenumbra();
     for (const lane of lanes) {

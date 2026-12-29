@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Eclipse Caliper — Basic Alignment</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="hud-top">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>ECLIPSE CALIPER</span>
+      </div>
+      <div class="stats">
+        <div class="stat">
+          <span class="label">ORDER</span>
+          <span id="order-progress" class="value">0 / 8</span>
+        </div>
+        <div class="stat">
+          <span class="label">SCORE</span>
+          <span id="score" class="value">0</span>
+        </div>
+        <div class="stat">
+          <span class="label">STREAK</span>
+          <span id="streak" class="value">0</span>
+        </div>
+        <div class="stat">
+          <span class="label">SHIELD</span>
+          <span id="lives" class="value">5</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <canvas id="game" width="900" height="560"></canvas>
+
+      <div id="overlay" class="overlay">
+        <div class="panel">
+          <h1>Basic Caliper Alignment</h1>
+          <p class="subtitle">
+            Incoming eclipse discs have different widths. Adjust the brass caliper jaws
+            so the gap matches the required <strong>ORDER</strong> width before each disc passes through.
+          </p>
+          <div class="tips">
+            <div class="tip"><kbd>A</kbd> / <kbd>D</kbd> or <kbd>←</kbd> / <kbd>→</kbd><span>Adjust gap</span></div>
+            <div class="tip"><kbd>Slider</kbd> or <kbd>Scroll</kbd><span>Fine control</span></div>
+            <div class="tip"><kbd>Space</kbd><span>Slow / Pulse</span></div>
+          </div>
+          <p class="hint">Take your time — movement is slow and the alignment window is generous.</p>
+          <button id="start-btn" class="btn-primary">Start Alignment</button>
+        </div>
+      </div>
+
+      <div id="result-overlay" class="overlay hidden">
+        <div class="panel">
+          <h1 id="result-title">Alignment Complete</h1>
+          <p id="result-summary" class="subtitle"></p>
+          <div class="result-stats">
+            <div><span class="label">SCORE</span><span id="final-score" class="value">0</span></div>
+            <div><span class="label">PERFECT</span><span id="final-perfect" class="value">0</span></div>
+            <div><span class="label">ALIGNED</span><span id="final-aligned" class="value">0</span></div>
+          </div>
+          <div class="btn-row">
+            <button id="retry-btn" class="btn-primary">Play Again</button>
+            <button id="endless-btn" class="btn-secondary">Endless Practice</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="controls-bar">
+      <div class="readout">
+        <span class="label">REQUIRED</span>
+        <span id="target-width" class="value accent">-- mm</span>
+      </div>
+      <div class="slider-group">
+        <button id="nudge-minus" class="btn-nudge" aria-label="Narrow caliper">−</button>
+        <input id="gap-slider" type="range" min="36" max="170" value="96" step="1" aria-label="Caliper gap width" />
+        <button id="nudge-plus" class="btn-nudge" aria-label="Widen caliper">+</button>
+      </div>
+      <div class="readout right">
+        <span class="label">CALIPER GAP</span>
+        <span id="current-width" class="value">96 mm</span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

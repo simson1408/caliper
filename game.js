@@ -1,0 +1,569 @@
+(() => {
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+
+  const orderProgressEl = document.getElementById("order-progress");
+  const scoreEl = document.getElementById("score");
+  const streakEl = document.getElementById("streak");
+  const livesEl = document.getElementById("lives");
+  const targetWidthEl = document.getElementById("target-width");
+  const currentWidthEl = document.getElementById("current-width");
+  const gapSlider = document.getElementById("gap-slider");
+  const nudgeMinus = document.getElementById("nudge-minus");
+  const nudgePlus = document.getElementById("nudge-plus");
+
+  const overlay = document.getElementById("overlay");
+  const startBtn = document.getElementById("start-btn");
+  const resultOverlay = document.getElementById("result-overlay");
+  const resultTitle = document.getElementById("result-title");
+  const resultSummary = document.getElementById("result-summary");
+  const finalScoreEl = document.getElementById("final-score");
+  const finalPerfectEl = document.getElementById("final-perfect");
+  const finalAlignedEl = document.getElementById("final-aligned");
+  const retryBtn = document.getElementById("retry-btn");
+  const endlessBtn = document.getElementById("endless-btn");
+
+  const W = canvas.width;
+  const H = canvas.height;
+  const CENTER_X = W / 2;
+  const CALIPER_Y = 435;
+
+  const MIN_GAP = 36;
+  const MAX_GAP = 170;
+  // Scale factor: 1 mm = 1.9 canvas pixels so widths look crisp and readable
+  const PX_PER_MM = 1.9;
+
+  // Generous timing & alignment tolerances
+  const PASS_TOLERANCE_MM = 14;
+  const PERFECT_TOLERANCE_MM = 6;
+  const BASE_SPEED = 42; // pixels per second (slow & approachable)
+
+  // Curated introductory sequence introducing narrow, medium, and wide objects
+  const INTRO_ORDERS = [
+    { widthMm: 96, label: "STANDARD", color: "#5ce1e6" },
+    { widthMm: 62, label: "NARROW",   color: "#a78bfa" },
+    { widthMm: 128, label: "WIDE",    color: "#fbbf24" },
+    { widthMm: 80, label: "MEDIUM",   color: "#5ce1e6" },
+    { widthMm: 48, label: "SLIM",     color: "#f472b6" },
+    { widthMm: 146, label: "BROAD",   color: "#fbbf24" },
+    { widthMm: 108, label: "LARGE",   color: "#38bdf8" },
+    { widthMm: 70, label: "COMPACT",  color: "#4ade80" },
+  ];
+
+  // Game state
+  let mode = "intro"; // "intro" | "endless"
+  let running = false;
+  let lastTime = 0;
+
+  let caliperGap = 96; // mm
+  let targetGap = 96;  // for smooth keyboard/wheel inertia
+
+  let score = 0;
+  let streak = 0;
+  let lives = 5;
+  let orderIndex = 0;
+  let perfectCount = 0;
+  let alignedCount = 0;
+
+  let currentObj = null;
+  let feedback = null; // { text, sub, color, life, maxLife }
+  let particles = [];
+  let stars = Array.from({ length: 60 }, () => ({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    r: 0.6 + Math.random() * 1.4,
+    a: 0.25 + Math.random() * 0.55,
+  }));
+
+  const keys = { left: false, right: false, slow: false };
+
+  // Minimal Web Audio cues
+  let audioCtx = null;
+  function playTone(freq, duration = 0.12, type = "sine", vol = 0.08) {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch {
+      // Ignore audio errors if blocked
+    }
+  }
+
+  function clampGap(val) {
+    return Math.max(MIN_GAP, Math.min(MAX_GAP, val));
+  }
+
+  function setGap(val) {
+    targetGap = clampGap(Math.round(val));
+    caliperGap = targetGap;
+    gapSlider.value = String(caliperGap);
+    currentWidthEl.textContent = `${Math.round(caliperGap)} mm`;
+  }
+
+  function nextOrder() {
+    let spec;
+    if (mode === "intro") {
+      if (orderIndex >= INTRO_ORDERS.length) {
+        finishRun(true);
+        return;
+      }
+      spec = INTRO_ORDERS[orderIndex];
+    } else {
+      const palette = ["#5ce1e6", "#a78bfa", "#fbbf24", "#4ade80", "#f472b6"];
+      const widthMm = 44 + Math.floor(Math.random() * 110);
+      const label = widthMm < 68 ? "NARROW" : widthMm > 118 ? "WIDE" : "MEDIUM";
+      spec = {
+        widthMm,
+        label,
+        color: palette[Math.floor(Math.random() * palette.length)],
+      };
+    }
+
+    currentObj = {
+      widthMm: spec.widthMm,
+      label: spec.label,
+      color: spec.color,
+      y: -70,
+      speed: mode === "intro" ? BASE_SPEED : Math.min(72, BASE_SPEED + orderIndex * 2.5),
+      resolved: false,
+    };
+
+    targetWidthEl.textContent = `${spec.widthMm} mm`;
+    updateHUD();
+  }
+
+  function updateHUD() {
+    orderProgressEl.textContent =
+      mode === "intro" ? `${Math.min(orderIndex + 1, INTRO_ORDERS.length)} / ${INTRO_ORDERS.length}` : `#${orderIndex + 1}`;
+    scoreEl.textContent = String(score);
+    streakEl.textContent = String(streak);
+    livesEl.textContent = String(lives);
+  }
+
+  function spawnParticles(y, color, count = 18) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 50 + Math.random() * 150;
+      particles.push({
+        x: CENTER_X,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        r: 2 + Math.random() * 3,
+        color,
+        life: 0.65,
+        maxLife: 0.65,
+      });
+    }
+  }
+
+  function resolveCurrentObject() {
+    if (!currentObj || currentObj.resolved) return;
+    currentObj.resolved = true;
+
+    const diff = Math.abs(caliperGap - currentObj.widthMm);
+    if (diff <= PERFECT_TOLERANCE_MM) {
+      perfectCount++;
+      alignedCount++;
+      streak++;
+      const pts = 150 + streak * 25;
+      score += pts;
+      feedback = {
+        text: "PERFECT ALIGNMENT",
+        sub: `Off by ${Math.round(diff)} mm  +${pts}`,
+        color: "#4ade80",
+        life: 1.4,
+        maxLife: 1.4,
+      };
+      spawnParticles(CALIPER_Y, "#4ade80", 24);
+      playTone(587.33, 0.14, "sine", 0.09);
+      setTimeout(() => playTone(880, 0.18, "sine", 0.08), 80);
+    } else if (diff <= PASS_TOLERANCE_MM) {
+      alignedCount++;
+      streak++;
+      const pts = 100 + streak * 15;
+      score += pts;
+      feedback = {
+        text: "ALIGNED",
+        sub: `Off by ${Math.round(diff)} mm  +${pts}`,
+        color: "#5ce1e6",
+        life: 1.3,
+        maxLife: 1.3,
+      };
+      spawnParticles(CALIPER_Y, "#5ce1e6", 14);
+      playTone(493.88, 0.16, "triangle", 0.08);
+    } else {
+      streak = 0;
+      lives = Math.max(0, lives - 1);
+      const hint = caliperGap < currentObj.widthMm ? "Too narrow" : "Too wide";
+      feedback = {
+        text: "MISALIGNED",
+        sub: `${hint} by ${Math.round(diff)} mm`,
+        color: "#f87171",
+        life: 1.5,
+        maxLife: 1.5,
+      };
+      spawnParticles(CALIPER_Y, "#f87171", 16);
+      playTone(196, 0.24, "sawtooth", 0.07);
+    }
+
+    orderIndex++;
+    updateHUD();
+
+    if (lives <= 0) {
+      setTimeout(() => finishRun(false), 700);
+      return;
+    }
+
+    // Generous pause between incoming objects so players can breathe
+    setTimeout(() => {
+      if (running) nextOrder();
+    }, 950);
+  }
+
+  function finishRun(completed) {
+    running = false;
+    resultTitle.textContent = completed ? "Alignment Complete" : "Shield Depleted";
+    resultSummary.textContent = completed
+      ? "Great job! You mastered basic caliper alignment and matching incoming order widths."
+      : "No problem — take your time matching the glowing target bracket next run.";
+    finalScoreEl.textContent = String(score);
+    finalPerfectEl.textContent = String(perfectCount);
+    finalAlignedEl.textContent = String(alignedCount);
+    resultOverlay.classList.remove("hidden");
+  }
+
+  function startGame(selectedMode = "intro") {
+    mode = selectedMode;
+    score = 0;
+    streak = 0;
+    lives = 5;
+    orderIndex = 0;
+    perfectCount = 0;
+    alignedCount = 0;
+    feedback = null;
+    particles = [];
+    setGap(96);
+
+    overlay.classList.add("hidden");
+    resultOverlay.classList.add("hidden");
+    running = true;
+    lastTime = performance.now();
+    nextOrder();
+    requestAnimationFrame(loop);
+  }
+
+  function update(dt) {
+    // Smooth, slow keyboard movement
+    const adjustSpeed = keys.slow ? 42 : 76; // mm per second
+    if (keys.left) {
+      setGap(caliperGap - adjustSpeed * dt);
+    }
+    if (keys.right) {
+      setGap(caliperGap + adjustSpeed * dt);
+    }
+
+    if (currentObj && !currentObj.resolved) {
+      const timeScale = keys.slow ? 0.45 : 1;
+      currentObj.y += currentObj.speed * timeScale * dt;
+      if (currentObj.y >= CALIPER_Y) {
+        resolveCurrentObject();
+      }
+    }
+
+    if (feedback) {
+      feedback.life -= dt;
+      if (feedback.life <= 0) feedback = null;
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+  }
+
+  function drawBackground() {
+    ctx.clearRect(0, 0, W, H);
+
+    // Subtle vertical guide track
+    const trackGrad = ctx.createLinearGradient(0, 0, 0, H);
+    trackGrad.addColorStop(0, "rgba(92, 225, 230, 0.02)");
+    trackGrad.addColorStop(0.8, "rgba(212, 175, 106, 0.05)");
+    trackGrad.addColorStop(1, "rgba(212, 175, 106, 0.01)");
+    ctx.fillStyle = trackGrad;
+    ctx.fillRect(CENTER_X - 180, 0, 360, H);
+
+    // Stars
+    for (const s of stars) {
+      ctx.fillStyle = `rgba(220, 232, 255, ${s.a})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Center axis dashed line
+    ctx.save();
+    ctx.setLineDash([6, 8]);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(CENTER_X, 0);
+    ctx.lineTo(CENTER_X, H);
+    ctx.stroke();
+    ctx.restore();
+
+    // Horizontal caliper reference line
+    ctx.strokeStyle = "rgba(212, 175, 106, 0.22)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(90, CALIPER_Y);
+    ctx.lineTo(W - 90, CALIPER_Y);
+    ctx.stroke();
+  }
+
+  function drawTargetBracket() {
+    if (!currentObj || currentObj.resolved) return;
+
+    const half = (currentObj.widthMm * PX_PER_MM) / 2;
+    const diff = Math.abs(caliperGap - currentObj.widthMm);
+    const inPerfect = diff <= PERFECT_TOLERANCE_MM;
+    const inPass = diff <= PASS_TOLERANCE_MM;
+
+    const bracketColor = inPerfect
+      ? "rgba(74, 222, 128, 0.7)"
+      : inPass
+      ? "rgba(92, 225, 230, 0.65)"
+      : "rgba(255, 255, 255, 0.25)";
+
+    ctx.save();
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = bracketColor;
+    ctx.lineWidth = 2;
+
+    // Left & right guide lines showing exact required width
+    ctx.beginPath();
+    ctx.moveTo(CENTER_X - half, Math.max(0, currentObj.y));
+    ctx.lineTo(CENTER_X - half, CALIPER_Y + 26);
+    ctx.moveTo(CENTER_X + half, Math.max(0, currentObj.y));
+    ctx.lineTo(CENTER_X + half, CALIPER_Y + 26);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawIncomingObject() {
+    if (!currentObj || currentObj.resolved) return;
+
+    const r = (currentObj.widthMm * PX_PER_MM) / 2;
+    const y = currentObj.y;
+
+    ctx.save();
+    // Outer eclipse glow
+    const glow = ctx.createRadialGradient(CENTER_X, y, r * 0.5, CENTER_X, y, r * 1.45);
+    glow.addColorStop(0, `${currentObj.color}55`);
+    glow.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(CENTER_X, y, r * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Disc body
+    ctx.fillStyle = "#101524";
+    ctx.strokeStyle = currentObj.color;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(CENTER_X, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Horizontal width measurement arrow inside the object
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(CENTER_X - r + 6, y);
+    ctx.lineTo(CENTER_X + r - 6, y);
+    ctx.stroke();
+
+    // Label & mm badge
+    ctx.fillStyle = "#eef1f7";
+    ctx.font = "700 18px Inter, Segoe UI, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`${currentObj.widthMm} mm`, CENTER_X, y - 14);
+
+    ctx.fillStyle = currentObj.color;
+    ctx.font = "600 11px Inter, Segoe UI, system-ui, sans-serif";
+    ctx.fillText(currentObj.label, CENTER_X, y + 15);
+    ctx.restore();
+  }
+
+  function drawCaliper() {
+    const half = (caliperGap * PX_PER_MM) / 2;
+    const diff = currentObj && !currentObj.resolved ? Math.abs(caliperGap - currentObj.widthMm) : 999;
+    const inPerfect = diff <= PERFECT_TOLERANCE_MM;
+    const inPass = diff <= PASS_TOLERANCE_MM;
+
+    const jawColor = inPerfect ? "#4ade80" : inPass ? "#5ce1e6" : "#d4af6a";
+    const railY = CALIPER_Y + 62;
+
+    // Main horizontal brass ruler rail
+    ctx.fillStyle = "#1d2438";
+    ctx.strokeStyle = "rgba(212, 175, 106, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(140, railY - 8, W - 280, 16, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Ruler tick marks (every 10 mm)
+    ctx.fillStyle = "rgba(255,255,255,0.28)";
+    for (let mm = 40; mm <= 170; mm += 10) {
+      const dx = (mm * PX_PER_MM) / 2;
+      const major = mm % 20 === 0;
+      ctx.fillRect(CENTER_X - dx, railY - (major ? 14 : 10), 1.5, major ? 8 : 5);
+      ctx.fillRect(CENTER_X + dx, railY - (major ? 14 : 10), 1.5, major ? 8 : 5);
+    }
+
+    // Left jaw
+    drawJaw(CENTER_X - half, -1, jawColor, railY);
+    // Right jaw
+    drawJaw(CENTER_X + half, 1, jawColor, railY);
+
+    // Gap indicator bar between jaws
+    ctx.save();
+    ctx.strokeStyle = jawColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(CENTER_X - half, CALIPER_Y);
+    ctx.lineTo(CENTER_X + half, CALIPER_Y);
+    ctx.stroke();
+
+    // Live readout pill below rail
+    ctx.fillStyle = inPerfect ? "#4ade80" : inPass ? "#5ce1e6" : "#f2d594";
+    ctx.font = "700 14px Inter, Segoe UI, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    const statusText = inPerfect ? "LOCKED • PERFECT" : inPass ? "GOOD • IN RANGE" : "ALIGNING...";
+    ctx.fillText(
+      `${Math.round(caliperGap)} mm  •  ${currentObj && !currentObj.resolved ? statusText : "READY"}`,
+      CENTER_X,
+      railY + 34
+    );
+    ctx.restore();
+  }
+
+  function drawJaw(x, dir, color, railY) {
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.strokeStyle = "#101420";
+    ctx.lineWidth = 2;
+
+    // Vertical jaw arm
+    const w = 18;
+    const jawX = dir === -1 ? x - w : x;
+    ctx.beginPath();
+    ctx.roundRect(jawX, CALIPER_Y - 38, w, railY - (CALIPER_Y - 38) + 12, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Precision inner notch pointing to the exact gap edge
+    ctx.fillStyle = "#0d111d";
+    ctx.fillRect(dir === -1 ? x - 3 : x, CALIPER_Y - 26, 3, 52);
+    ctx.restore();
+  }
+
+  function drawFeedbackAndParticles() {
+    for (const p of particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (feedback) {
+      ctx.save();
+      const alpha = Math.min(1, feedback.life / 0.45);
+      ctx.globalAlpha = alpha;
+      ctx.textAlign = "center";
+      ctx.fillStyle = feedback.color;
+      ctx.font = "800 26px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillText(feedback.text, CENTER_X, 240 - (feedback.maxLife - feedback.life) * 28);
+      ctx.fillStyle = "#eef1f7";
+      ctx.font = "600 15px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.fillText(feedback.sub, CENTER_X, 270 - (feedback.maxLife - feedback.life) * 28);
+      ctx.restore();
+    }
+  }
+
+  function render() {
+    drawBackground();
+    drawTargetBracket();
+    drawIncomingObject();
+    drawCaliper();
+    drawFeedbackAndParticles();
+  }
+
+  function loop(now) {
+    if (!running) return;
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Controls
+  gapSlider.addEventListener("input", () => setGap(Number(gapSlider.value)));
+  nudgeMinus.addEventListener("click", () => setGap(caliperGap - 4));
+  nudgePlus.addEventListener("click", () => setGap(caliperGap + 4));
+
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? -4 : 4;
+    setGap(caliperGap + delta);
+  }, { passive: false });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "ArrowLeft" || e.code === "KeyA" || e.code === "ArrowDown" || e.code === "KeyS") {
+      keys.left = true;
+    }
+    if (e.code === "ArrowRight" || e.code === "KeyD" || e.code === "ArrowUp" || e.code === "KeyW") {
+      keys.right = true;
+    }
+    if (e.code === "Space") {
+      keys.slow = true;
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "ArrowLeft" || e.code === "KeyA" || e.code === "ArrowDown" || e.code === "KeyS") {
+      keys.left = false;
+    }
+    if (e.code === "ArrowRight" || e.code === "KeyD" || e.code === "ArrowUp" || e.code === "KeyW") {
+      keys.right = false;
+    }
+    if (e.code === "Space") {
+      keys.slow = false;
+    }
+  });
+
+  startBtn.addEventListener("click", () => startGame("intro"));
+  retryBtn.addEventListener("click", () => startGame("intro"));
+  endlessBtn.addEventListener("click", () => startGame("endless"));
+
+  // Initial static frame
+  render();
+})();

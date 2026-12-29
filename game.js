@@ -5,6 +5,7 @@
   const orderProgressEl = document.getElementById("order-progress");
   const scoreEl = document.getElementById("score");
   const streakEl = document.getElementById("streak");
+  const adjustsEl = document.getElementById("adjusts");
   const livesEl = document.getElementById("lives");
   const targetWidthEl = document.getElementById("target-width");
   const currentWidthEl = document.getElementById("current-width");
@@ -71,7 +72,11 @@
 
   let score = 0;
   let streak = 0;
-  let lives = 5;
+  let lives = 3;
+  const MAX_STOCK = 3;
+  const MAX_ADJUSTMENTS = 12;
+  let adjustmentsLeft = MAX_ADJUSTMENTS;
+  let lastAdjustChargeTime = 0; // debounces continuous holds/drags so 1 move = 1 charge
   let orderIndex = 0;
   let perfectCount = 0;
   let alignedCount = 0;
@@ -154,7 +159,7 @@
     return Math.max(MIN_GAP, Math.min(MAX_GAP, val));
   }
 
-  function setGap(val) {
+  function setGap(val, chargeAdjustment = true) {
     if (mode === "balance") {
       beamAngleDeg = Math.max(-MAX_TILT_DEG, Math.min(MAX_TILT_DEG, val));
       gapSlider.value = String(Math.round(beamAngleDeg));
@@ -167,7 +172,31 @@
       gapSlider.value = String(lane.caliperGap);
       return;
     }
-    lane.caliperGap = clampGap(Math.round(val));
+    const nextVal = clampGap(Math.round(val));
+    if (nextVal === lane.caliperGap) return;
+
+    if (chargeAdjustment && running) {
+      const now = performance.now();
+      // Charge 1 adjustment per discrete move (0.45s cooldown groups a drag or key hold)
+      if (now - lastAdjustChargeTime > 450) {
+        if (adjustmentsLeft <= 0) {
+          gapSlider.value = String(lane.caliperGap);
+          feedback = {
+            text: "NO ADJUSTS LEFT",
+            sub: "Plan with your current gaps",
+            color: "#fbbf24",
+            life: 0.9,
+            maxLife: 0.9,
+          };
+          return;
+        }
+        adjustmentsLeft--;
+        lastAdjustChargeTime = now;
+        updateHUD();
+      }
+    }
+
+    lane.caliperGap = nextVal;
     caliperGap = lane.caliperGap;
     gapSlider.value = String(lane.caliperGap);
     currentWidthEl.textContent = `${Math.round(lane.caliperGap)} mm`;
@@ -259,6 +288,7 @@
       mode === "intro" ? `${Math.min(orderIndex + 1, INTRO_ORDERS.length)} / ${INTRO_ORDERS.length}` : `#${orderIndex + 1}`;
     scoreEl.textContent = String(score);
     streakEl.textContent = String(streak);
+    if (adjustsEl) adjustsEl.textContent = String(adjustmentsLeft);
     livesEl.textContent = String(lives);
   }
 
@@ -389,7 +419,9 @@
     mode = selectedMode;
     score = 0;
     streak = 0;
-    lives = 5;
+    lives = MAX_STOCK;
+    adjustmentsLeft = MAX_ADJUSTMENTS;
+    lastAdjustChargeTime = 0;
     orderIndex = 0;
     perfectCount = 0;
     alignedCount = 0;

@@ -17,6 +17,7 @@
   const startBtn = document.getElementById("start-btn");
   const modeAlignBtn = document.getElementById("mode-align-btn");
   const modeBalanceBtn = document.getElementById("mode-balance-btn");
+  const modeBossBtn = document.getElementById("mode-boss-btn");
   const modeDescEl = document.getElementById("mode-desc");
   const modeHintEl = document.getElementById("mode-hint");
   const tipPrimaryEl = document.getElementById("tip-primary");
@@ -188,6 +189,15 @@
   let gapLimitTimer = 8.0;
   let restrictTimer = 10.0;
   let restrictActiveTime = 0; // > 0 means temporary adjustment restriction is active
+
+  // Cosmic Boss Final Phase state
+  const BOSS_STAGES = [
+    { name: "PENUMBRA AWAKENING", goal: 34, speedBoost: 1.05, disturbBoost: 1.15, color: "#fbbf24" },
+    { name: "SOLAR TEMPEST",      goal: 67, speedBoost: 1.18, disturbBoost: 1.4,  color: "#fb923c" },
+    { name: "TOTAL ECLIPSE",      goal: 100, speedBoost: 1.32, disturbBoost: 1.7, color: "#f472b6" },
+  ];
+  let observatoryProgress = 0; // 0 to 100%
+  let bossStage = 0;
 
   let feedback = null; // { text, sub, color, life, maxLife }
   let particles = [];
@@ -445,7 +455,27 @@
       playTone(196, 0.2, "sawtooth", 0.07);
     }
 
-    // Reward big sorting streaks with +2 extra ADJUSTS (and +1 STOCK at every 5-streak)
+      // Each completed order in Boss mode restores the Observatory
+      if (mode === "boss") {
+        observatoryProgress = Math.min(100, observatoryProgress + (widthPerfect && posPerfect ? 14 : 9));
+        const nextStage = observatoryProgress >= 67 ? 2 : observatoryProgress >= 34 ? 1 : 0;
+        if (nextStage > bossStage) {
+          bossStage = nextStage;
+          feedback = {
+            text: `STAGE ${bossStage + 1}: ${BOSS_STAGES[bossStage].name}`,
+            sub: "Storms & disturbances intensify!",
+            color: BOSS_STAGES[bossStage].color,
+            life: 1.6,
+            maxLife: 1.6,
+          };
+          playTone(130.81, 0.35, "sawtooth", 0.08);
+        }
+        if (observatoryProgress >= 100) {
+          updateHUD();
+          setTimeout(() => finishRun(true), 450);
+          return;
+        }
+      }
     if (streak > 0 && (widthPass && posPass)) {
       if (streak % 3 === 0) {
         adjustmentsLeft = Math.min(MAX_ADJUSTMENTS + 6, adjustmentsLeft + 2);
@@ -549,7 +579,9 @@
         { x: 520,  width: 170, speed: 94,  dir: -1 },
         { x: 1020, width: 190, speed: 146, dir: -1 },
       ];
-      roundTimeLeft = ROUND_TIME_LIMIT;
+      observatoryProgress = 0;
+      bossStage = 0;
+      roundTimeLeft = mode === "boss" ? 90 : ROUND_TIME_LIMIT;
       lanes = [createLaneState(0), createLaneState(1), createLaneState(2)];
       activeLane = 0;
       setActiveLane(0);
@@ -1347,6 +1379,46 @@
     ctx.restore();
   }
 
+  function drawBossHUD() {
+    if (mode !== "boss") return;
+    const st = BOSS_STAGES[bossStage];
+    const barW = 420;
+    const x = CENTER_X - barW / 2;
+    const y = 8;
+
+    ctx.save();
+    // Boss corona glow at top center
+    const glow = ctx.createRadialGradient(CENTER_X, 0, 12, CENTER_X, 0, 170);
+    glow.addColorStop(0, `${st.color}44`);
+    glow.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(CENTER_X - 180, 0, 360, 120);
+
+    // Observatory restoration progress bar
+    ctx.fillStyle = "rgba(10, 14, 24, 0.85)";
+    ctx.strokeStyle = st.color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x, y, barW, 16, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = st.color;
+    ctx.beginPath();
+    ctx.roundRect(x + 2, y + 2, Math.max(0, (barW - 4) * (observatoryProgress / 100)), 12, 6);
+    ctx.fill();
+
+    ctx.fillStyle = "#eef1f7";
+    ctx.font = "700 10px Inter, Segoe UI, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      `ECLIPSE SOVEREIGN • STAGE ${bossStage + 1}: ${st.name}  •  OBSERVATORY ${Math.round(observatoryProgress)}%`,
+      CENTER_X,
+      y + 11.5
+    );
+    ctx.restore();
+  }
+
   function render() {
     drawBackground();
     if (mode === "balance") {
@@ -1364,6 +1436,7 @@
     for (const lane of lanes) {
       drawCaliperForLane(lane);
     }
+    drawBossHUD();
     drawFeedbackAndParticles();
   }
 
@@ -1437,8 +1510,17 @@
 
   function selectMenuMode(m) {
     selectedMenuMode = m;
-    if (m === "balance") {
-      modeAlignBtn.classList.remove("active");
+    modeAlignBtn.classList.remove("active");
+    modeBalanceBtn.classList.remove("active");
+    modeBossBtn.classList.remove("active");
+    if (m === "boss") {
+      modeBossBtn.classList.add("active");
+      modeDescEl.innerHTML =
+        "Face the <strong>Eclipse Sovereign</strong> across 3 escalating stages. Sort rapid orders, endure overlapping solar storms, and protect the crystal until the <strong>Observatory reaches 100%</strong>.";
+      tipPrimaryEl.textContent = "Adjust / 1-2-3 Switch";
+      modeHintEl.textContent = "Final Phase — extreme tolerances, solar storms, and severe disturbances.";
+      startBtn.textContent = "Begin Final Phase";
+    } else if (m === "balance") {
       modeBalanceBtn.classList.add("active");
       modeDescEl.innerHTML =
         "Gently tilt the brass beam to keep the <strong>glowing crystal</strong> centered while small random drifts nudge it off course.";
@@ -1446,7 +1528,6 @@
       modeHintEl.textContent = "Small, calm tilts work best. Stay centered for 30 seconds.";
       startBtn.textContent = "Start Balancing";
     } else {
-      modeBalanceBtn.classList.remove("active");
       modeAlignBtn.classList.add("active");
       modeDescEl.innerHTML =
         "Incoming eclipse discs have different widths. Adjust the brass caliper jaws so the gap matches the required <strong>ORDER</strong> width before each disc passes through.";
@@ -1458,6 +1539,7 @@
 
   modeAlignBtn.addEventListener("click", () => selectMenuMode("intro"));
   modeBalanceBtn.addEventListener("click", () => selectMenuMode("balance"));
+  modeBossBtn.addEventListener("click", () => selectMenuMode("boss"));
   startBtn.addEventListener("click", () => startGame(selectedMenuMode));
   retryBtn.addEventListener("click", () => startGame(mode));
   endlessBtn.addEventListener("click", () => startGame(mode === "balance" ? "intro" : "balance"));

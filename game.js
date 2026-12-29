@@ -164,10 +164,12 @@
   const SWAY_SPEED = 1.15;
   const POS_PERFECT_PX = 10;
   const POS_PASS_PX = 22;
-  // Solar Penumbra state (faster, wider moving shadow that frequently locks calipers)
-  const PENUMBRA_WIDTH = 310;
-  const PENUMBRA_SPEED = 112; // px/s sweeping left -> right
-  let penumbraX = -260;
+  // Powerful Solar Storms: multiple moving shadows creating short safe windows
+  let stormShadows = [
+    { x: -160, width: 200, speed: 128, dir: 1 },
+    { x: 520,  width: 170, speed: 94,  dir: -1 },
+    { x: 1020, width: 190, speed: 146, dir: -1 },
+  ];
   // Reduced mechanical barrier (1 gentle moving brass guard between lanes)
   let barrierY = 215;
   let barrierPhase = 0;
@@ -510,7 +512,11 @@
     } else {
       caliperXOffset = 0;
       swayTime = 0;
-      penumbraX = -260;
+      stormShadows = [
+        { x: -160, width: 200, speed: 128, dir: 1 },
+        { x: 520,  width: 170, speed: 94,  dir: -1 },
+        { x: 1020, width: 190, speed: 146, dir: -1 },
+      ];
       roundTimeLeft = ROUND_TIME_LIMIT;
       lanes = [createLaneState(0), createLaneState(1), createLaneState(2)];
       activeLane = 0;
@@ -667,20 +673,29 @@
       miniCrystalVel *= -0.35;
     }
 
-    // Update Solar Penumbra sweep & gradual caliper lock per lane
-    penumbraX += PENUMBRA_SPEED * dt;
-    if (penumbraX - PENUMBRA_WIDTH / 2 > W + 40) {
-      penumbraX = -PENUMBRA_WIDTH / 2 - 40;
+    // Update powerful Solar Storm shadows (multiple sweeping bands)
+    for (const s of stormShadows) {
+      s.x += s.speed * s.dir * dt;
+      if (s.dir === 1 && s.x - s.width / 2 > W + 50) {
+        s.x = -s.width / 2 - 50;
+      } else if (s.dir === -1 && s.x + s.width / 2 < -50) {
+        s.x = W + s.width / 2 + 50;
+      }
     }
     for (const lane of lanes) {
       const caliperCx = lane.x + caliperXOffset;
-      const distToShadow = Math.abs(caliperCx - penumbraX);
-      const inPenumbra = distToShadow < PENUMBRA_WIDTH / 2;
-      if (inPenumbra) {
-        const intensity = 1 - distToShadow / (PENUMBRA_WIDTH / 2);
-        lane.penumbraLock = Math.min(1, lane.penumbraLock + (1.2 + intensity * 1.6) * dt);
+      let maxIntensity = 0;
+      for (const s of stormShadows) {
+        const dist = Math.abs(caliperCx - s.x);
+        if (dist < s.width / 2) {
+          const intensity = 1 - dist / (s.width / 2);
+          if (intensity > maxIntensity) maxIntensity = intensity;
+        }
+      }
+      if (maxIntensity > 0) {
+        lane.penumbraLock = Math.min(1, lane.penumbraLock + (1.35 + maxIntensity * 1.9) * dt);
       } else {
-        lane.penumbraLock = Math.max(0, lane.penumbraLock - 0.9 * dt);
+        lane.penumbraLock = Math.max(0, lane.penumbraLock - 1.1 * dt);
       }
     }
 
@@ -1125,33 +1140,34 @@
   }
 
   function drawPenumbra() {
-    const left = penumbraX - PENUMBRA_WIDTH / 2;
-    const grad = ctx.createLinearGradient(left, 0, left + PENUMBRA_WIDTH, 0);
-    grad.addColorStop(0, "rgba(6, 8, 16, 0)");
-    grad.addColorStop(0.22, "rgba(10, 12, 24, 0.52)");
-    grad.addColorStop(0.5, "rgba(5, 6, 14, 0.82)");
-    grad.addColorStop(0.78, "rgba(10, 12, 24, 0.52)");
-    grad.addColorStop(1, "rgba(6, 8, 16, 0)");
+    for (const s of stormShadows) {
+      const left = s.x - s.width / 2;
+      const grad = ctx.createLinearGradient(left, 0, left + s.width, 0);
+      grad.addColorStop(0, "rgba(6, 8, 16, 0)");
+      grad.addColorStop(0.22, "rgba(10, 12, 24, 0.56)");
+      grad.addColorStop(0.5, "rgba(5, 6, 14, 0.86)");
+      grad.addColorStop(0.78, "rgba(10, 12, 24, 0.56)");
+      grad.addColorStop(1, "rgba(6, 8, 16, 0)");
 
-    ctx.save();
-    ctx.fillStyle = grad;
-    ctx.fillRect(left, 0, PENUMBRA_WIDTH, H);
+      ctx.save();
+      ctx.fillStyle = grad;
+      ctx.fillRect(left, 0, s.width, H);
 
-    // Subtle amber eclipse rim warning line at shadow center
-    ctx.setLineDash([4, 6]);
-    ctx.strokeStyle = "rgba(251, 191, 36, 0.35)";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(penumbraX, 0);
-    ctx.lineTo(penumbraX, H);
-    ctx.stroke();
+      ctx.setLineDash([4, 6]);
+      ctx.strokeStyle = "rgba(251, 146, 60, 0.42)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(s.x, 0);
+      ctx.lineTo(s.x, H);
+      ctx.stroke();
 
-    ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(251, 191, 36, 0.78)";
-    ctx.font = "700 11px Inter, Segoe UI, system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("SOLAR PENUMBRA", penumbraX, 26);
-    ctx.restore();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(251, 146, 60, 0.82)";
+      ctx.font = "700 10px Inter, Segoe UI, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("SOLAR STORM", s.x, 22);
+      ctx.restore();
+    }
   }
 
   function drawBarrierAndMiniCrystal() {

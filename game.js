@@ -40,9 +40,9 @@
   // Scale factor: 1 mm = 1.9 canvas pixels so widths look crisp and readable
   const PX_PER_MM = 1.9;
 
-  // Faster pacing & tighter alignment tolerances
-  const PASS_TOLERANCE_MM = 11;
-  const PERFECT_TOLERANCE_MM = 5;
+  // Faster pacing & narrow precision alignment tolerances
+  const PASS_TOLERANCE_MM = 6;
+  const PERFECT_TOLERANCE_MM = 2;
   const BASE_SPEED = 78; // pixels per second (brisk & rewarding)
   const INTER_ORDER_DELAY_MS = 480; // shorter reaction pause between objects
 
@@ -329,7 +329,7 @@
       if (!widthPass) reasons.push(lane.caliperGap < obj.widthMm ? "Too narrow" : "Too wide");
       if (!posPass) reasons.push("Off center");
       feedback = {
-        text: `LANE ${lane.idx + 1} • MISALIGNED`,
+        text: `LANE ${lane.idx + 1} • STOCK -1`,
         sub: reasons.join(" • "),
         color: "#f87171",
         life: 1.25,
@@ -371,10 +371,10 @@
       finalAlignedEl.textContent = `${longestCenterStreak.toFixed(1)}s`;
       endlessBtn.textContent = "Basic Alignment";
     } else {
-      resultTitle.textContent = completed ? "Alignment Complete" : "Shield Depleted";
+      resultTitle.textContent = completed ? "Alignment Complete" : "Stock Depleted";
       resultSummary.textContent = completed
-        ? "Great job! You mastered basic caliper alignment and matching incoming order widths."
-        : "No problem — take your time matching the glowing target bracket next run.";
+        ? "Great job! You mastered narrow tolerances across both sorting lanes."
+        : "Your available stock ran out. Match each object's width closely (±6 mm) before it passes through.";
       finalScoreEl.textContent = String(score);
       finalStat2Label.textContent = "PERFECT";
       finalPerfectEl.textContent = String(perfectCount);

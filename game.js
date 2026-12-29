@@ -427,6 +427,20 @@
       playTone(196, 0.2, "sawtooth", 0.07);
     }
 
+    // Reward big sorting streaks with +2 extra ADJUSTS (and +1 STOCK at every 5-streak)
+    if (streak > 0 && (widthPass && posPass)) {
+      if (streak % 3 === 0) {
+        adjustmentsLeft = Math.min(MAX_ADJUSTMENTS + 6, adjustmentsLeft + 2);
+        feedback.sub += "  • +2 ADJUSTS";
+      }
+      if (streak % 5 === 0 && lives < MAX_STOCK) {
+        lives++;
+        feedback.text = `STREAK x${streak} • +1 STOCK!`;
+        feedback.color = "#fbbf24";
+        playTone(1046.5, 0.2, "sine", 0.09);
+      }
+    }
+
     orderIndex++;
     updateHUD();
 

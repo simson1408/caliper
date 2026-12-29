@@ -38,17 +38,21 @@
 
       <div id="overlay" class="overlay">
         <div class="panel">
-          <h1>Basic Caliper Alignment</h1>
-          <p class="subtitle">
+          <h1>Eclipse Caliper</h1>
+          <div class="mode-switch">
+            <button id="mode-align-btn" class="mode-btn active">Basic Alignment</button>
+            <button id="mode-balance-btn" class="mode-btn">Crystal Balancing</button>
+          </div>
+          <p id="mode-desc" class="subtitle">
             Incoming eclipse discs have different widths. Adjust the brass caliper jaws
             so the gap matches the required <strong>ORDER</strong> width before each disc passes through.
           </p>
           <div class="tips">
-            <div class="tip"><kbd>A</kbd> / <kbd>D</kbd> or <kbd>←</kbd> / <kbd>→</kbd><span>Adjust gap</span></div>
+            <div class="tip"><kbd>A</kbd> / <kbd>D</kbd> or <kbd>←</kbd> / <kbd>→</kbd><span id="tip-primary">Adjust gap</span></div>
             <div class="tip"><kbd>Slider</kbd> or <kbd>Scroll</kbd><span>Fine control</span></div>
-            <div class="tip"><kbd>Space</kbd><span>Slow / Pulse</span></div>
+            <div class="tip"><kbd>Space</kbd><span>Slow / Stabilize</span></div>
           </div>
-          <p class="hint">Take your time — movement is slow and the alignment window is generous.</p>
+          <p id="mode-hint" class="hint">Take your time — movement is slow and the alignment window is generous.</p>
           <button id="start-btn" class="btn-primary">Start Alignment</button>
         </div>
       </div>
@@ -59,12 +63,12 @@
           <p id="result-summary" class="subtitle"></p>
           <div class="result-stats">
             <div><span class="label">SCORE</span><span id="final-score" class="value">0</span></div>
-            <div><span class="label">PERFECT</span><span id="final-perfect" class="value">0</span></div>
-            <div><span class="label">ALIGNED</span><span id="final-aligned" class="value">0</span></div>
+            <div><span class="label" id="final-stat2-label">PERFECT</span><span id="final-perfect" class="value">0</span></div>
+            <div><span class="label" id="final-stat3-label">ALIGNED</span><span id="final-aligned" class="value">0</span></div>
           </div>
           <div class="btn-row">
             <button id="retry-btn" class="btn-primary">Play Again</button>
-            <button id="endless-btn" class="btn-secondary">Endless Practice</button>
+            <button id="endless-btn" class="btn-secondary">Crystal Balancing</button>
           </div>
         </div>
       </div>

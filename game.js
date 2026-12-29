@@ -14,12 +14,19 @@
 
   const overlay = document.getElementById("overlay");
   const startBtn = document.getElementById("start-btn");
+  const modeAlignBtn = document.getElementById("mode-align-btn");
+  const modeBalanceBtn = document.getElementById("mode-balance-btn");
+  const modeDescEl = document.getElementById("mode-desc");
+  const modeHintEl = document.getElementById("mode-hint");
+  const tipPrimaryEl = document.getElementById("tip-primary");
   const resultOverlay = document.getElementById("result-overlay");
   const resultTitle = document.getElementById("result-title");
   const resultSummary = document.getElementById("result-summary");
   const finalScoreEl = document.getElementById("final-score");
   const finalPerfectEl = document.getElementById("final-perfect");
   const finalAlignedEl = document.getElementById("final-aligned");
+  const finalStat2Label = document.getElementById("final-stat2-label");
+  const finalStat3Label = document.getElementById("final-stat3-label");
   const retryBtn = document.getElementById("retry-btn");
   const endlessBtn = document.getElementById("endless-btn");
 

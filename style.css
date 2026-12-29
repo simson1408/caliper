@@ -147,7 +147,38 @@ canvas {
   font-size: 1.65rem;
   letter-spacing: 0.02em;
   color: var(--brass-bright);
-  margin-bottom: 10px;
+  margin-bottom: 12px;
+}
+
+.mode-switch {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 16px;
+  background: #0b0e16;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.mode-btn.active {
+  background: linear-gradient(135deg, var(--brass-bright), var(--brass));
+  color: #161209;
+}
+
+.mode-btn:not(.active):hover {
+  color: var(--text);
 }
 
 .subtitle {
